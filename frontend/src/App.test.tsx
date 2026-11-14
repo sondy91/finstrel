@@ -5,9 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import * as Onboarding from './lib/onboarding';
 import { seedInitialBudget } from './lib/seedBudget';
-import { GetAccounts, GetBudgetPeriods } from './wailsAdapter';
+import { GetAccounts, GetBudgetPeriods, GetHouseholdStatus, UnlockHousehold } from './wailsAdapter';
 
-vi.mock('./wailsAdapter', () => ({ GetAccounts: vi.fn(), GetBudgetPeriods: vi.fn() }));
+vi.mock('./wailsAdapter', () => ({
+  GetAccounts: vi.fn(),
+  GetBudgetPeriods: vi.fn(),
+  GetHouseholdStatus: vi.fn(),
+  UnlockHousehold: vi.fn(),
+}));
 vi.mock('./lib/onboarding', () => ({
   getOnboardingData: vi.fn(),
   hasCompletedOnboarding: vi.fn(),
@@ -53,6 +58,7 @@ beforeEach(() => {
   });
   vi.mocked(Onboarding.getOnboardingData).mockReturnValue(onboardingData);
   vi.mocked(GetAccounts).mockResolvedValue([]);
+  vi.mocked(GetHouseholdStatus).mockResolvedValue('ready');
   vi.mocked(GetBudgetPeriods).mockResolvedValue([]);
   vi.mocked(seedInitialBudget).mockResolvedValue(undefined);
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -64,6 +70,23 @@ afterEach(() => {
 });
 
 describe('App startup with an existing local ledger', () => {
+  it('holds ledger access until the shared household is unlocked', async () => {
+    vi.mocked(GetHouseholdStatus).mockResolvedValue('locked');
+    vi.mocked(UnlockHousehold)
+      .mockRejectedValueOnce(new Error('wrong'))
+      .mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    render(<App />);
+    const input = await screen.findByLabelText('Household passphrase');
+    expect(GetAccounts).not.toHaveBeenCalled();
+    await user.type(input, 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not unlock');
+    expect(GetAccounts).not.toHaveBeenCalled();
+    await user.type(input, 'correct');
+    await user.click(screen.getByRole('button', { name: 'Unlock' }));
+    await waitFor(() => expect(GetAccounts).toHaveBeenCalled());
+  });
   it.each([
     { name: 'accounts', accounts: [{ id: 1 }], periods: [] },
     { name: 'budget periods', accounts: [], periods: [{ id: 2 }] },
@@ -95,7 +118,9 @@ describe('App startup with an existing local ledger', () => {
         })
     );
     render(<App />);
-    expect(screen.getByRole('status')).toHaveTextContent('Opening your budget');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Opening your budget')
+    );
     expect(GetAccounts).toHaveBeenCalledOnce();
     expect(GetBudgetPeriods).toHaveBeenCalledOnce();
     expect(seedInitialBudget).not.toHaveBeenCalled();

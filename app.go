@@ -4,10 +4,13 @@ import (
 	"context"
 	"finstrel/internal/bankfeed"
 	"finstrel/internal/database"
+	"finstrel/internal/household"
 	"finstrel/internal/models"
 	"fmt"
 	"log"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +20,14 @@ import (
 
 // App struct
 type App struct {
-	ctx       context.Context
-	bankMu    sync.Mutex
-	bankFeeds *bankfeed.Service
-	bankView  func() (bankfeed.View, error)
+	ctx               context.Context
+	bankMu            sync.Mutex
+	bankFeeds         *bankfeed.Service
+	bankView          func() (bankfeed.View, error)
+	householdMu       sync.Mutex
+	householdPath     string
+	householdErr      error
+	householdUnlocked bool
 }
 
 // UpdateBudgetPeriodStatus updates a budget period's status.
@@ -76,10 +83,28 @@ func NewApp() *App {
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	err := database.InitDB()
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		a.householdErr = fmt.Errorf("household settings could not be read")
+		return
+	}
+	selection, err := household.ReadSelection(filepath.Join(configDir, "finstrel", "household.json"))
+	if err != nil {
+		a.householdErr = fmt.Errorf("household settings could not be read")
+		return
+	}
+	if selection != nil {
+		a.householdPath = selection.Path
+		return
+	}
+	err = database.InitDB()
 	if err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
+	a.autoSyncBanks(ctx)
+}
+
+func (a *App) autoSyncBanks(ctx context.Context) {
 	// Bank sync must not block opening the app or touch a pending Link session.
 	go func() {
 		service, err := a.bankService()

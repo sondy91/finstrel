@@ -48,6 +48,12 @@ func (a *App) SetBankTransactionExcluded(itemID, transactionID string, excluded 
 }
 
 func (a *App) bankService() (*bankfeed.Service, error) {
+	a.householdMu.Lock()
+	locked := a.householdErr != nil || (a.householdPath != "" && !a.householdUnlocked)
+	a.householdMu.Unlock()
+	if locked {
+		return nil, fmt.Errorf("unlock the shared household first")
+	}
 	a.bankMu.Lock()
 	defer a.bankMu.Unlock()
 	if a.bankFeeds == nil {

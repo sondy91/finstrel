@@ -1,6 +1,6 @@
 import PracticePage from './pages/PracticePage';
 import { createPracticeSession, setPracticeSession, type PracticeSession } from './lib/practice';
-import { GetBankFeedView } from './wailsAdapter';
+import { GetBankFeedView, GetHouseholdStatus, UnlockHousehold } from './wailsAdapter';
 import { type TransactionFilter } from './lib/transactionBrowser';
 import CalendarPage from './pages/CalendarPage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -232,7 +232,7 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
   );
 }
 
-export default function App() {
+function FinstrelApp() {
   const [practice, setPractice] = useState<PracticeSession | null>(null);
   const [practiceRevision, setPracticeRevision] = useState(0);
   const [openingPractice, setOpeningPractice] = useState(false);
@@ -284,5 +284,91 @@ export default function App() {
         </p>
       )}
     </>
+  );
+}
+
+export default function App() {
+  const [status, setStatus] = useState<'checking' | 'ready' | 'locked' | 'error'>('checking');
+  const [passphrase, setPassphrase] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    GetHouseholdStatus()
+      .then((result: string) => {
+        if (active) setStatus(result === 'ready' || result === 'locked' ? result : 'error');
+      })
+      .catch(() => {
+        if (active) setStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (status === 'ready') return <FinstrelApp />;
+  return (
+    <ThemeProvider>
+      <main className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
+        <div className="w-full max-w-sm">
+          {status === 'checking' && (
+            <p role="status" className="text-center">
+              Opening your household...
+            </p>
+          )}
+          {status === 'error' && (
+            <p role="alert">
+              Household settings could not be read. Check access and reopen Finstrel.
+            </p>
+          )}
+          {status === 'locked' && (
+            <form
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (busy || !passphrase) return;
+                setBusy(true);
+                setError('');
+                try {
+                  await UnlockHousehold(passphrase);
+                  setPassphrase('');
+                  setStatus('ready');
+                } catch {
+                  setPassphrase('');
+                  setError('Could not unlock the household. Check your passphrase and access.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <h1 className="mb-6 text-center text-2xl font-semibold">Unlock your household</h1>
+              <label htmlFor="household-passphrase" className="mb-2 block text-sm">
+                Household passphrase
+              </label>
+              <input
+                id="household-passphrase"
+                type="password"
+                autoComplete="current-password"
+                value={passphrase}
+                onChange={(event) => setPassphrase(event.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-2"
+              />
+              {error && (
+                <p role="alert" className="mt-3 text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={busy || !passphrase}
+                className="mt-5 w-full rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
+              >
+                {busy ? 'Unlocking...' : 'Unlock'}
+              </button>
+            </form>
+          )}
+        </div>
+      </main>
+    </ThemeProvider>
   );
 }

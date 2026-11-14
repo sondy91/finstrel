@@ -24,6 +24,8 @@ const call =
   };
 
 // Export the specific functions currently used by the app
+export const GetHouseholdStatus = call('GetHouseholdStatus');
+export const UnlockHousehold = call('UnlockHousehold');
 export const GetAccounts = call('GetAccounts');
 export const GetTransactions = call('GetTransactions');
 export const GetCategories = call('GetCategories');

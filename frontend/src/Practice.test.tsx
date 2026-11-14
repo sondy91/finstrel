@@ -13,6 +13,7 @@ afterEach(() => {
 });
 it('lets a new user practice review, close, start the next period, reset, and return without seeding or changing their ledger', async () => {
   const native = vi.fn((name: string) => {
+    if (name === 'GetHouseholdStatus') return 'ready';
     if (name === 'GetAccounts' || name === 'GetBudgetPeriods') return [];
     if (name === 'GetBankFeedView') return { configured: true, environment: 'sandbox', items: [] };
     throw new Error(`Unexpected native action: ${name}`);
@@ -78,6 +79,7 @@ it('lets a new user practice review, close, start the next period, reset, and re
   expect(localStorage.getItem('vestra-onboarding-complete')).toBeNull();
   expect(localStorage.getItem('vestra-budget-seeded')).toBeNull();
   expect(native.mock.calls.map(([name]) => name)).toEqual([
+    'GetHouseholdStatus',
     'GetAccounts',
     'GetBudgetPeriods',
     'GetBankFeedView',
@@ -92,7 +94,7 @@ it('lets a new user practice review, close, start the next period, reset, and re
   expect(localStorage.getItem('vestra-onboarding-complete')).toBeNull();
   expect(
     native.mock.calls.every(([name]) =>
-      ['GetAccounts', 'GetBudgetPeriods', 'GetBankFeedView'].includes(name)
+      ['GetHouseholdStatus', 'GetAccounts', 'GetBudgetPeriods', 'GetBankFeedView'].includes(name)
     )
   ).toBe(true);
 });
