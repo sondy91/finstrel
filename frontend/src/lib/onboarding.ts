@@ -68,6 +68,7 @@ export function clearOnboardingData(): void {
 
   localStorage.removeItem(ONBOARDING_DATA_KEY);
   localStorage.removeItem(ONBOARDING_COMPLETE_KEY);
+  localStorage.removeItem('finstrel-onboarding-draft');
 }
 
 /**

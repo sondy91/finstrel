@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import WelcomePage from '../../pages/WelcomePage';
 import { ThemeProvider } from '../../components/theme/ThemeProvider';
@@ -17,6 +17,7 @@ vi.mock('@/wailsAdapter', () => ({
 }));
 
 describe('WelcomePage', () => {
+  beforeEach(() => localStorage.clear());
   beforeAll(() => {
     vi.stubGlobal(
       'matchMedia',
@@ -49,6 +50,19 @@ describe('WelcomePage', () => {
       ),
     };
   };
+
+  it('restores the current step and entered choices after a reload', async () => {
+    const first = renderWelcome();
+    await first.user.click(screen.getByRole('button', { name: /get started/i }));
+    await first.user.click(screen.getByRole('button', { name: /continue/i }));
+    await first.user.click(screen.getByLabelText(/select goal: pay off debt/i));
+    await first.user.click(screen.getByRole('button', { name: /continue/i }));
+    first.unmount();
+    const second = renderWelcome();
+    expect(screen.getByRole('button', { name: /^no$/i })).toBeInTheDocument();
+    await second.user.click(screen.getByRole('button', { name: /back/i }));
+    expect(screen.getByLabelText(/select goal: pay off debt/i)).toHaveClass('border-primary');
+  });
 
   it('renders hero copy and primary action', async () => {
     const { user } = renderWelcome();

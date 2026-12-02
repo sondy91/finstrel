@@ -15,7 +15,7 @@ import {
   ChevronUp,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { Button } from '@/components/ui/button';
@@ -34,35 +34,112 @@ type WelcomePageProps = {
   onGetStarted: () => void;
   onPractice?: () => void;
 };
+const DRAFT_KEY = 'finstrel-onboarding-draft';
+type PaycheckDraft = {
+  name: string;
+  amount: string;
+  cadence: string;
+  anchorDate: string;
+  secondDay: string;
+};
+type OnboardingDraft = {
+  step: number;
+  withPartner: boolean | null;
+  data: OnboardingData;
+  amounts: Record<string, string>;
+  start: string;
+  end: string;
+  cadence: string;
+  paychecks: PaycheckDraft[];
+};
+function readDraft(): OnboardingDraft | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (
+      !value ||
+      !Number.isInteger(value.step) ||
+      value.step < 1 ||
+      value.step > (value.withPartner ? 11 : 10) ||
+      !value.data ||
+      !Array.isArray(value.data.goals) ||
+      !Array.isArray(value.data.categories) ||
+      !value.amounts ||
+      typeof value.start !== 'string' ||
+      typeof value.end !== 'string' ||
+      typeof value.cadence !== 'string' ||
+      !Array.isArray(value.paychecks)
+    )
+      return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
 const LogoMark = () => <BrandMark className="mx-auto mb-6 h-32 w-32" />;
 
 export default function WelcomePage({ onGetStarted, onPractice }: WelcomePageProps) {
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
-  const [currentStep, setCurrentStep] = useState(1);
-  const [withPartner, setWithPartner] = useState<boolean | null>(null);
-  const [onboardingData, setOnboardingData] = useState<OnboardingData>({
-    accentColor,
-    themeMode: theme,
-    goals: [],
-    categories: [],
-    defaultAmounts: {},
-  });
+  const [draft] = useState(readDraft);
+  const [currentStep, setCurrentStep] = useState(draft?.step ?? 1);
+  const [withPartner, setWithPartner] = useState<boolean | null>(draft?.withPartner ?? null);
+  const [onboardingData, setOnboardingData] = useState<OnboardingData>(
+    draft?.data ?? {
+      accentColor,
+      themeMode: theme,
+      goals: [],
+      categories: [],
+      defaultAmounts: {},
+    }
+  );
   // Keep amount entry as text so a controlled number input can be cleared
   // before it is normalized to a safe value on completion.
-  const [defaultAmountDrafts, setDefaultAmountDrafts] = useState<Record<string, string>>({});
+  const [defaultAmountDrafts, setDefaultAmountDrafts] = useState<Record<string, string>>(
+    draft?.amounts ?? {}
+  );
   const [budgetStart, setBudgetStart] = useState(() => {
+    if (draft) return draft.start;
     const now = new Date();
     return dateKey(new Date(now.getFullYear(), now.getMonth(), 1));
   });
   const [budgetEnd, setBudgetEnd] = useState(() => {
+    if (draft) return draft.end;
     const now = new Date();
     return dateKey(new Date(now.getFullYear(), now.getMonth() + 1, 0));
   });
-  const [budgetCadence, setBudgetCadence] = useState('monthly');
+  const [budgetCadence, setBudgetCadence] = useState(draft?.cadence ?? 'monthly');
   const [paychecks, setPaychecks] = useState<
     { name: string; amount: string; cadence: string; anchorDate: string; secondDay: string }[]
-  >([]);
+  >(draft?.paychecks ?? []);
   const [expandedPaycheck, setExpandedPaycheck] = useState<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          step: currentStep,
+          withPartner,
+          data: onboardingData,
+          amounts: defaultAmountDrafts,
+          start: budgetStart,
+          end: budgetEnd,
+          cadence: budgetCadence,
+          paychecks,
+        })
+      );
+    } catch (error) {
+      console.error('Failed to save onboarding draft:', error);
+    }
+  }, [
+    currentStep,
+    withPartner,
+    onboardingData,
+    defaultAmountDrafts,
+    budgetStart,
+    budgetEnd,
+    budgetCadence,
+    paychecks,
+  ]);
 
   const goalOptions = [
     { id: 'debt', label: 'Pay off debt', Icon: CreditCard },
@@ -181,6 +258,7 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
         ),
       };
       saveOnboardingData(completedData);
+      localStorage.removeItem(DRAFT_KEY);
       onGetStarted();
     }
   };
