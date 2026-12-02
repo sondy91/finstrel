@@ -355,7 +355,7 @@ const BankConnectionsPanel: React.FC<{
         </Button>
       )}
       {view?.configured && !items.length && !pendingSession && !busy && (
-        <p className="text-sm text-muted-foreground">No banks connected yet.</p>
+        <p className="text-center text-sm text-muted-foreground">No banks connected yet.</p>
       )}
 
       {items.map((item) => {
