@@ -24,7 +24,7 @@ export default function BudgetDateFields({
   onCadenceChange?: (v: string) => void;
   showHint?: boolean;
 }) {
-  const [localCadence, setLocalCadence] = useState('biweekly');
+  const [localCadence, setLocalCadence] = useState('monthly');
   const cadence = controlledCadence ?? localCadence;
   const [error, setError] = useState('');
   useEffect(() => {
@@ -54,10 +54,10 @@ export default function BudgetDateFields({
             onCadenceChange ? onCadenceChange(e.target.value) : setLocalCadence(e.target.value)
           }
         >
-          <option value="weekly">Weekly (7 days)</option>
-          <option value="biweekly">Every 2 weeks (14 days)</option>
-          <option value="semimonthly">Twice monthly (1–15 and 16–month end)</option>
           <option value="monthly">Monthly</option>
+          <option value="semimonthly">Twice monthly (1–15 and 16–month end)</option>
+          <option value="biweekly">Every 2 weeks (14 days)</option>
+          <option value="weekly">Weekly (7 days)</option>
           <option value="custom">Custom dates</option>
         </Select>
       </div>
@@ -91,8 +91,8 @@ export default function BudgetDateFields({
       )}
       {showHint && (
         <p className="text-xs text-muted-foreground">
-          Category defaults are copied as amounts for this whole budget, without prorating. Review
-          them when changing period length. Income schedules stay independent.
+          Paychecks and bills follow their own schedules in Recurring. Category defaults are copied
+          in full for each new budget, so review them if you change the budget length.
         </p>
       )}
     </div>

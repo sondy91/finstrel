@@ -11,6 +11,9 @@ import {
   SunMedium,
   CreditCard,
   Info,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -59,6 +62,7 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
   const [paychecks, setPaychecks] = useState<
     { name: string; amount: string; cadence: string; anchorDate: string; secondDay: string }[]
   >([]);
+  const [expandedPaycheck, setExpandedPaycheck] = useState<number | null>(null);
 
   const goalOptions = [
     { id: 'debt', label: 'Pay off debt', Icon: CreditCard },
@@ -114,8 +118,8 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
     'About you',
     ...(withPartner ? ['Partner'] : []),
     'Categories',
-    'Amounts',
     'Budget period',
+    'Amounts',
     'Paychecks',
     'Connect accounts',
   ];
@@ -195,7 +199,9 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
           <span className="text-lg font-semibold tracking-wide text-muted-foreground">Finstrel</span>
         </header> */}
         <main className="flex flex-1 items-center justify-center">
-          <Card className="w-full max-w-2xl border-border/70 bg-card/80 backdrop-blur">
+          <Card
+            className={`w-full ${step === 'Paychecks' && paychecks.length > 3 ? 'max-w-4xl' : 'max-w-2xl'} border-border/70 bg-card/80 backdrop-blur`}
+          >
             <CardHeader className="space-y-4 text-center">
               <LogoMark />
               {step === 'Welcome' && (
@@ -261,7 +267,8 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
                 <div className="space-y-3">
                   <h1 className="text-3xl font-semibold tracking-tight">Set your usual amounts</h1>
                   <p className="text-base text-muted-foreground">
-                    These defaults will be used for your first and future budget periods.
+                    Enter the amount for each category for your selected budget period. These
+                    defaults will also be used for future budgets.
                   </p>
                 </div>
               )}
@@ -437,100 +444,144 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
                   </div>
                 )}
                 {step === 'Paychecks' && (
-                  <div className="w-full max-w-md space-y-4">
-                    {paychecks.map((paycheck, index) => {
-                      const update = (field: string, value: string) =>
-                        setPaychecks((current) =>
-                          current.map((item, i) =>
-                            i === index ? { ...item, [field]: value } : item
-                          )
+                  <div className="w-full space-y-4">
+                    <div
+                      className={
+                        paychecks.length > 3
+                          ? 'grid gap-3 sm:grid-cols-2'
+                          : 'mx-auto grid max-w-md gap-3'
+                      }
+                    >
+                      {paychecks.map((paycheck, index) => {
+                        const update = (field: string, value: string) =>
+                          setPaychecks((current) =>
+                            current.map((item, i) =>
+                              i === index ? { ...item, [field]: value } : item
+                            )
+                          );
+                        return (
+                          <section
+                            key={index}
+                            aria-label={`Paycheck ${index + 1}`}
+                            className={`space-y-3 rounded-lg border p-4 ${expandedPaycheck === index && paychecks.length > 3 ? 'sm:col-span-2' : ''}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <button
+                                type="button"
+                                className="min-w-0 flex-1 text-left font-semibold"
+                                aria-expanded={expandedPaycheck === index}
+                                onClick={() =>
+                                  setExpandedPaycheck(expandedPaycheck === index ? null : index)
+                                }
+                              >
+                                {paycheck.name || `Paycheck ${index + 1}`}
+                                {expandedPaycheck === index ? (
+                                  <ChevronUp
+                                    aria-hidden="true"
+                                    className="ml-2 inline-block size-4"
+                                  />
+                                ) : (
+                                  <ChevronDown
+                                    aria-hidden="true"
+                                    className="ml-2 inline-block size-4"
+                                  />
+                                )}
+                              </button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setPaychecks((current) => current.filter((_, i) => i !== index));
+                                  setExpandedPaycheck((current) =>
+                                    current === null || current === index
+                                      ? null
+                                      : current > index
+                                        ? current - 1
+                                        : current
+                                  );
+                                }}
+                                aria-label={`Remove paycheck ${index + 1}`}
+                                title="Remove paycheck"
+                              >
+                                <Trash2 aria-hidden="true" className="size-4" />
+                              </Button>
+                            </div>
+                            {expandedPaycheck === index && (
+                              <>
+                                <div>
+                                  <Label htmlFor={`pay-name-${index}`}>Name</Label>
+                                  <Input
+                                    id={`pay-name-${index}`}
+                                    value={paycheck.name}
+                                    onChange={(event) => update('name', event.target.value)}
+                                  />
+                                </div>
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div>
+                                    <Label htmlFor={`pay-amount-${index}`}>Amount</Label>
+                                    <Input
+                                      id={`pay-amount-${index}`}
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={paycheck.amount}
+                                      onChange={(event) => update('amount', event.target.value)}
+                                    />
+                                  </div>
+                                  <div>
+                                    <Label htmlFor={`pay-date-${index}`}>Last or next payday</Label>
+                                    <Input
+                                      id={`pay-date-${index}`}
+                                      type="date"
+                                      value={paycheck.anchorDate}
+                                      onChange={(event) => update('anchorDate', event.target.value)}
+                                    />
+                                  </div>
+                                </div>
+                                <div>
+                                  <Label htmlFor={`pay-frequency-${index}`}>Frequency</Label>
+                                  <Select
+                                    id={`pay-frequency-${index}`}
+                                    value={paycheck.cadence}
+                                    onChange={(event) => update('cadence', event.target.value)}
+                                  >
+                                    <option value="weekly">Weekly</option>
+                                    <option value="biweekly">Every 2 weeks</option>
+                                    <option value="threeweekly">Every 3 weeks</option>
+                                    <option value="semimonthly">Twice monthly</option>
+                                    <option value="monthly">Monthly</option>
+                                  </Select>
+                                </div>
+                                {paycheck.cadence === 'semimonthly' && (
+                                  <div>
+                                    <Label htmlFor={`pay-second-${index}`}>
+                                      Second day of month
+                                    </Label>
+                                    <Input
+                                      id={`pay-second-${index}`}
+                                      type="number"
+                                      min="1"
+                                      max="31"
+                                      step="1"
+                                      value={paycheck.secondDay}
+                                      onChange={(event) => update('secondDay', event.target.value)}
+                                    />
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Choose the earlier monthly payday above.
+                                    </p>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </section>
                         );
-                      return (
-                        <section
-                          key={index}
-                          aria-label={`Paycheck ${index + 1}`}
-                          className="space-y-3 rounded-lg border p-4"
-                        >
-                          <div className="flex items-center justify-between">
-                            <strong>Paycheck {index + 1}</strong>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                setPaychecks((current) => current.filter((_, i) => i !== index))
-                              }
-                              aria-label={`Remove paycheck ${index + 1}`}
-                            >
-                              Remove
-                            </Button>
-                          </div>
-                          <div>
-                            <Label htmlFor={`pay-name-${index}`}>Name</Label>
-                            <Input
-                              id={`pay-name-${index}`}
-                              value={paycheck.name}
-                              onChange={(event) => update('name', event.target.value)}
-                            />
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <Label htmlFor={`pay-amount-${index}`}>Amount</Label>
-                              <Input
-                                id={`pay-amount-${index}`}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={paycheck.amount}
-                                onChange={(event) => update('amount', event.target.value)}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor={`pay-date-${index}`}>Last or next payday</Label>
-                              <Input
-                                id={`pay-date-${index}`}
-                                type="date"
-                                value={paycheck.anchorDate}
-                                onChange={(event) => update('anchorDate', event.target.value)}
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <Label htmlFor={`pay-frequency-${index}`}>Frequency</Label>
-                            <Select
-                              id={`pay-frequency-${index}`}
-                              value={paycheck.cadence}
-                              onChange={(event) => update('cadence', event.target.value)}
-                            >
-                              <option value="weekly">Weekly</option>
-                              <option value="biweekly">Every 2 weeks</option>
-                              <option value="threeweekly">Every 3 weeks</option>
-                              <option value="semimonthly">Twice monthly</option>
-                              <option value="monthly">Monthly</option>
-                            </Select>
-                          </div>
-                          {paycheck.cadence === 'semimonthly' && (
-                            <div>
-                              <Label htmlFor={`pay-second-${index}`}>Second day of month</Label>
-                              <Input
-                                id={`pay-second-${index}`}
-                                type="number"
-                                min="1"
-                                max="31"
-                                step="1"
-                                value={paycheck.secondDay}
-                                onChange={(event) => update('secondDay', event.target.value)}
-                              />
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                Choose the earlier monthly payday above.
-                              </p>
-                            </div>
-                          )}
-                        </section>
-                      );
-                    })}
+                      })}
+                    </div>
                     <Button
                       variant="outline"
-                      onClick={() =>
+                      className="mx-auto flex"
+                      onClick={() => {
+                        setExpandedPaycheck(paychecks.length);
                         setPaychecks((current) => [
                           ...current,
                           {
@@ -540,8 +591,8 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
                             anchorDate: '',
                             secondDay: '',
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                     >
                       Add a paycheck
                     </Button>

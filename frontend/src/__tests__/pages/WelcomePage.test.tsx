@@ -153,8 +153,6 @@ describe('WelcomePage', () => {
     await user.click(screen.getByLabelText(/select category: groceries/i));
     await user.click(screen.getByLabelText(/select category: utilities/i));
     await user.click(screen.getByRole('button', { name: /continue/i }));
-    await user.type(screen.getByRole('spinbutton', { name: /groceries/i }), '275.50');
-    await user.click(screen.getByRole('button', { name: /continue/i }));
     expect(
       await screen.findByRole('heading', { name: 'Set your first budget period' })
     ).toBeInTheDocument();
@@ -168,6 +166,11 @@ describe('WelcomePage', () => {
     expect(screen.getByLabelText('Budget period length')).toHaveValue('custom');
     expect(screen.getByLabelText('Start Date')).toHaveValue('2026-10-23');
     expect(screen.getByLabelText('End Date')).toHaveValue('2026-11-05');
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+    expect(
+      await screen.findByRole('heading', { name: 'Set your usual amounts' })
+    ).toBeInTheDocument();
+    await user.type(screen.getByRole('spinbutton', { name: /groceries/i }), '275.50');
     await user.click(screen.getByRole('button', { name: /continue/i }));
     expect(await screen.findByRole('heading', { name: 'Add paychecks' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add a paycheck' }));

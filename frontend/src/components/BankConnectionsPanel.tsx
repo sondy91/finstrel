@@ -277,16 +277,18 @@ const BankConnectionsPanel: React.FC<{
           >
             Connect a bank
           </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            disabled={!!busy || checkingLink || !!pendingSession || !items.length}
-            onClick={() => void importAll()}
-            aria-label="Refresh all banks"
-            title="Refresh all banks"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </Button>
+          {items.length > 0 && (
+            <Button
+              variant="outline"
+              size="icon"
+              disabled={!!busy || checkingLink || !!pendingSession || !items.length}
+              onClick={() => void importAll()}
+              aria-label="Refresh all banks"
+              title="Refresh all banks"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       )}
       {view && !view.configured && (
@@ -354,10 +356,6 @@ const BankConnectionsPanel: React.FC<{
           Try again
         </Button>
       )}
-      {view?.configured && !items.length && !pendingSession && !busy && (
-        <p className="text-center text-sm text-muted-foreground">No banks connected yet.</p>
-      )}
-
       {items.map((item) => {
         const status = item.status || 'unknown';
         const connected = status === 'connected';
