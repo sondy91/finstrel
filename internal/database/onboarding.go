@@ -26,6 +26,17 @@ func SeedOnboarding(period models.BudgetPeriod, categories []models.Category, in
 			return err
 		}
 	}
+	for index := range incomes {
+		result, err := tx.Exec(`INSERT INTO categories(name,type,default_amount) VALUES(?,'Income',0)`, incomes[index].Name)
+		if err != nil {
+			return fmt.Errorf("create income category for %s: %w", incomes[index].Name, err)
+		}
+		categoryID, err := result.LastInsertId()
+		if err != nil {
+			return err
+		}
+		incomes[index].CategoryID = &categoryID
+	}
 	result, err := tx.Exec(`INSERT INTO budget_periods(name,start_date,end_date,status) VALUES(?,?,?,'Open')`, period.Name, period.StartDate.Format("2006-01-02 15:04:05"), period.EndDate.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		return err
@@ -42,7 +53,15 @@ func SeedOnboarding(period models.BudgetPeriod, categories []models.Category, in
 		if e != nil {
 			return e
 		}
-		if _, err = tx.Exec(`INSERT INTO income_schedules(name,amount,active,rule) VALUES(?,?,?,?)`, income.Name, income.Amount, true, string(rule)); err != nil {
+		result, err := tx.Exec(`INSERT INTO income_schedules(name,amount,active,rule) VALUES(?,?,?,?)`, income.Name, income.Amount, true, string(rule))
+		if err != nil {
+			return err
+		}
+		scheduleID, err := result.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO income_schedule_categories(schedule_id,category_id) VALUES(?,?)`, scheduleID, *income.CategoryID); err != nil {
 			return err
 		}
 	}

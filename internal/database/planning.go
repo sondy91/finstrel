@@ -18,6 +18,7 @@ func createPlanningTables(tx *sql.Tx) error {
 		`CREATE TABLE IF NOT EXISTS bank_account_labels (item_id TEXT NOT NULL, account_id TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(item_id, account_id))`,
 		`CREATE TABLE IF NOT EXISTS bill_recurrences (bill_id INTEGER PRIMARY KEY REFERENCES bills(id) ON DELETE CASCADE, rule TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS income_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, amount REAL NOT NULL CHECK(amount>=0), active INTEGER NOT NULL DEFAULT 1, rule TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS income_schedule_categories (schedule_id INTEGER PRIMARY KEY REFERENCES income_schedules(id) ON DELETE CASCADE, category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT)`,
 		`CREATE TABLE IF NOT EXISTS budget_handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_period_id INTEGER NOT NULL UNIQUE REFERENCES budget_periods(id), target_period_id INTEGER NOT NULL UNIQUE REFERENCES budget_periods(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS budget_carry_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, handoff_id INTEGER NOT NULL REFERENCES budget_handoffs(id), category_id INTEGER NOT NULL REFERENCES categories(id), amount REAL NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	} {
@@ -76,7 +77,7 @@ func SaveBillSchedule(bill models.Bill) (models.Bill, error) {
 }
 
 func GetIncomeSchedules() ([]models.IncomeSchedule, error) {
-	rows, err := GetDB().Query(`SELECT id,name,amount,active,rule FROM income_schedules ORDER BY name,id`)
+	rows, err := GetDB().Query(`SELECT s.id,s.name,s.amount,s.active,s.rule,c.category_id FROM income_schedules s LEFT JOIN income_schedule_categories c ON c.schedule_id=s.id ORDER BY s.name,s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func GetIncomeSchedules() ([]models.IncomeSchedule, error) {
 	for rows.Next() {
 		var i models.IncomeSchedule
 		var raw string
-		if err = rows.Scan(&i.ID, &i.Name, &i.Amount, &i.Active, &raw); err != nil {
+		if err = rows.Scan(&i.ID, &i.Name, &i.Amount, &i.Active, &raw, &i.CategoryID); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &i.Schedule); err != nil {
@@ -105,22 +106,38 @@ func SaveIncomeSchedule(i models.IncomeSchedule) (models.IncomeSchedule, error) 
 	if err != nil {
 		return i, err
 	}
+	tx, err := GetDB().Begin()
+	if err != nil {
+		return i, err
+	}
+	defer tx.Rollback()
 	if i.ID == 0 {
-		res, e := GetDB().Exec(`INSERT INTO income_schedules(name,amount,active,rule) VALUES(?,?,?,?)`, i.Name, i.Amount, i.Active, string(rule))
+		res, e := tx.Exec(`INSERT INTO income_schedules(name,amount,active,rule) VALUES(?,?,?,?)`, i.Name, i.Amount, i.Active, string(rule))
 		if e != nil {
 			return i, e
 		}
 		i.ID, err = res.LastInsertId()
-		return i, err
+		if err != nil {
+			return i, err
+		}
+	} else {
+		res, err := tx.Exec(`UPDATE income_schedules SET name=?,amount=?,active=?,rule=? WHERE id=?`, i.Name, i.Amount, i.Active, string(rule), i.ID)
+		if err != nil {
+			return i, err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return i, sql.ErrNoRows
+		}
 	}
-	res, err := GetDB().Exec(`UPDATE income_schedules SET name=?,amount=?,active=?,rule=? WHERE id=?`, i.Name, i.Amount, i.Active, string(rule), i.ID)
+	if i.CategoryID == nil {
+		_, err = tx.Exec(`DELETE FROM income_schedule_categories WHERE schedule_id=?`, i.ID)
+	} else {
+		_, err = tx.Exec(`INSERT INTO income_schedule_categories(schedule_id,category_id) VALUES(?,?) ON CONFLICT(schedule_id) DO UPDATE SET category_id=excluded.category_id`, i.ID, *i.CategoryID)
+	}
 	if err != nil {
 		return i, err
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return i, sql.ErrNoRows
-	}
-	return i, nil
+	return i, tx.Commit()
 }
 
 func GetPlanningCalendar(from, to string) ([]models.CalendarEvent, error) {

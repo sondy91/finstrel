@@ -768,6 +768,30 @@ export default function RecurringPage() {
                   </Select>
                 </div>
               )}
+              {draft.kind === 'income' && (
+                <div>
+                  <Label htmlFor="income-category">Income category (optional)</Label>
+                  <Select
+                    id="income-category"
+                    value={draft.entry.categoryId || ''}
+                    onChange={(e) =>
+                      patch({ categoryId: e.target.value ? Number(e.target.value) : null })
+                    }
+                  >
+                    <option value="">No category linked</option>
+                    {categories
+                      .filter((category) => category.type === 'Income')
+                      .map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                  </Select>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Create or organize categories on the Categories page.
+                  </p>
+                </div>
+              )}
               <Button className="w-full" disabled={busy} type="submit">
                 {busy ? 'Saving…' : 'Save schedule'}
               </Button>

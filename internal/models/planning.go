@@ -3,11 +3,12 @@ package models
 import "finstrel/internal/schedule"
 
 type IncomeSchedule struct {
-	ID       int64         `json:"id"`
-	Name     string        `json:"name"`
-	Amount   float64       `json:"amount"`
-	Active   bool          `json:"active"`
-	Schedule schedule.Rule `json:"schedule"`
+	ID         int64         `json:"id"`
+	Name       string        `json:"name"`
+	Amount     float64       `json:"amount"`
+	Active     bool          `json:"active"`
+	CategoryID *int64        `json:"categoryId"`
+	Schedule   schedule.Rule `json:"schedule"`
 }
 
 type CalendarEvent struct {

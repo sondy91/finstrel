@@ -45,9 +45,15 @@ func TestOnboardingSetupIsAtomicAndProtectsExistingData(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, incomeRows, 1)
 	require.True(t, incomeRows[0].Active)
+	require.NotNil(t, incomeRows[0].CategoryID)
+	cats, err = app.GetCategories()
+	require.NoError(t, err)
+	require.Equal(t, "Pay", cats[1].Name)
+	require.Equal(t, "Income", cats[1].Type)
+	require.Equal(t, cats[1].ID, *incomeRows[0].CategoryID)
 	allocations, err := app.GetBudgetAllocationsByBudgetPeriodID(periods[0].ID)
 	require.NoError(t, err)
-	require.Len(t, allocations, 1)
+	require.Len(t, allocations, 2)
 	require.Equal(t, 100.0, allocations[0].AllocatedAmount)
 }
 

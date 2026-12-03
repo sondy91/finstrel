@@ -6,6 +6,7 @@ export type Rule = {
   color?: string;
 };
 export type IncomeSchedule = {
+  categoryId?: number | null;
   id: number;
   name: string;
   amount: number;

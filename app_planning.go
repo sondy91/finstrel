@@ -38,6 +38,21 @@ func (a *App) SaveIncomeSchedule(i models.IncomeSchedule) (models.IncomeSchedule
 	if err := i.Schedule.Validate(); err != nil {
 		return i, err
 	}
+	if i.CategoryID != nil {
+		categories, err := database.GetCategories()
+		if err != nil {
+			return i, err
+		}
+		valid := false
+		for _, category := range categories {
+			if category.ID == *i.CategoryID && category.Type == "Income" {
+				valid = true
+			}
+		}
+		if !valid {
+			return i, fmt.Errorf("choose an income category")
+		}
+	}
 	return database.SaveIncomeSchedule(i)
 }
 

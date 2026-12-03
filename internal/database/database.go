@@ -1302,6 +1302,7 @@ func ClearAllData() error {
 		"budget_handoffs",
 		"budget_allocations",
 		"bill_recurrences",
+		"income_schedule_categories",
 		"income_schedules",
 		"bills",
 		"cash_flow_settings",
