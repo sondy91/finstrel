@@ -10,6 +10,10 @@ vi.mock('../../components/BankConnectionsPanel', () => ({
 }));
 vi.mock('@/wailsAdapter', () => ({
   AddAccount: vi.fn(async (name: string) => ({ name })),
+  GetAccounts: vi.fn(async () => [
+    { id: 1, name: 'Checking', type: 'Loan', initialBalance: 0, currentBalance: 0 },
+  ]),
+  UpdateManualAccount: vi.fn(async () => {}),
   GetOnboardingDraft: vi.fn(async () => ''),
   SaveOnboardingDraft: vi.fn(async () => {}),
   PreviewBudgetWindow: vi.fn(async (start: string) => {
@@ -210,7 +214,7 @@ describe('WelcomePage', () => {
     await user.type(screen.getByLabelText('Account Name'), 'Checking');
     await user.selectOptions(screen.getByLabelText('Account Type'), 'Loan');
     await user.click(screen.getByRole('button', { name: 'Add Account' }));
-    expect(await screen.findByText(/Account added. You can manage it/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Edit Checking' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /finish setup/i }));
     expect(onGetStarted).toHaveBeenCalledOnce();
     expect(window.localStorage.getItem('vestra-onboarding-complete')).toBe('true');

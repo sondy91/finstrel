@@ -154,6 +154,29 @@ func (a *App) AddAccount(name string, accountType string, initialBalance float64
 	return createdAccount, nil
 }
 
+func (a *App) UpdateManualAccount(id int64, name, accountType string, initialBalance float64) error {
+	if id <= 0 || strings.TrimSpace(name) == "" || math.IsNaN(initialBalance) || math.IsInf(initialBalance, 0) {
+		return fmt.Errorf("enter a valid account name and balance")
+	}
+	switch accountType {
+	case "Checking", "Savings", "Credit Card", "Loan", "Cash", "Investment", "Other":
+	default:
+		return fmt.Errorf("choose a valid account type")
+	}
+	result, err := database.GetDB().Exec(`UPDATE accounts SET name=?, type=?, current_balance=current_balance + (? - initial_balance), initial_balance=? WHERE id=?`, strings.TrimSpace(name), accountType, initialBalance, initialBalance, id)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return fmt.Errorf("account not found")
+	}
+	return nil
+}
+
 // UpdateAccountCashFlowInclusion marks whether an account is spendable cash for forecasts.
 func (a *App) UpdateAccountCashFlowInclusion(id int64, include bool) error {
 	if id <= 0 {

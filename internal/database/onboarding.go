@@ -15,7 +15,7 @@ func SeedOnboarding(period models.BudgetPeriod, categories []models.Category, in
 	}
 	defer tx.Rollback()
 	var count int
-	if err = tx.QueryRow(`SELECT (SELECT COUNT(*) FROM accounts) + (SELECT COUNT(*) FROM budget_periods) + (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM income_schedules)`).Scan(&count); err != nil {
+	if err = tx.QueryRow(`SELECT (SELECT COUNT(*) FROM budget_periods) + (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM income_schedules)`).Scan(&count); err != nil {
 		return err
 	}
 	if count != 0 {

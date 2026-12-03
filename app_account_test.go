@@ -83,3 +83,18 @@ func TestApp_DeleteAccount_Cascading(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, txs, 0)
 }
+
+func TestEditManualAccountPreservesTransactionBalance(t *testing.T) {
+	defer setupTempDBAppForAccount(t)()
+	app := NewApp()
+	account, err := app.AddAccount("Checking", "Checking", 100)
+	require.NoError(t, err)
+	_, err = database.GetDB().Exec("UPDATE accounts SET current_balance=75 WHERE id=?", account.ID)
+	require.NoError(t, err)
+	require.NoError(t, app.UpdateManualAccount(account.ID, "Main checking", "Savings", 200))
+	accounts, err := app.GetAccounts()
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	require.Equal(t, 175.0, accounts[0].CurrentBalance)
+	require.Equal(t, 200.0, accounts[0].InitialBalance)
+}

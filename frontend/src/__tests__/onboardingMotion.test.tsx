@@ -13,6 +13,7 @@ import {
 import WelcomePage from '@/pages/WelcomePage';
 
 vi.mock('@/wailsAdapter', () => ({
+  GetAccounts: vi.fn(async () => []),
   GetOnboardingDraft: vi.fn(async () => ''),
   SaveOnboardingDraft: vi.fn(async () => {}),
 }));

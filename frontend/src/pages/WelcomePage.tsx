@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -44,7 +45,7 @@ import { Select } from '@/components/ui/select';
 import { Steps } from '@/components/ui/steps';
 import { saveOnboardingData, type OnboardingData } from '@/lib/onboarding';
 import { dateKey } from '@/lib/planning';
-import { GetOnboardingDraft, SaveOnboardingDraft } from '@/wailsAdapter';
+import { GetAccounts, GetOnboardingDraft, SaveOnboardingDraft } from '@/wailsAdapter';
 
 type WelcomePageProps = {
   onGetStarted: () => void;
@@ -141,7 +142,30 @@ function WelcomeWizard({
     }
   };
   const [manualAccountOpen, setManualAccountOpen] = useState(false);
-  const [manualAccountAdded, setManualAccountAdded] = useState(false);
+  const [manualAccounts, setManualAccounts] = useState<
+    {
+      id: number;
+      name: string;
+      type: string;
+      initialBalance: number;
+      currentBalance: number;
+      includeInCashFlow: boolean;
+    }[]
+  >([]);
+  const [editingAccount, setEditingAccount] = useState<
+    (typeof manualAccounts)[number] | undefined
+  >();
+  const [accountError, setAccountError] = useState('');
+  const loadAccounts = () =>
+    GetAccounts()
+      .then((accounts) => {
+        setManualAccounts(accounts || []);
+        setAccountError('');
+      })
+      .catch(() => setAccountError('Could not load manual accounts.'));
+  useEffect(() => {
+    void loadAccounts();
+  }, []);
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
   const [draft] = useState(savedDraft);
   const [currentStep, setCurrentStep] = useState(draft?.step ?? 1);
@@ -592,28 +616,68 @@ function WelcomeWizard({
                       <Button
                         variant="link"
                         type="button"
-                        onClick={() => setManualAccountOpen(true)}
+                        onClick={() => {
+                          setEditingAccount(undefined);
+                          setManualAccountOpen(true);
+                        }}
                       >
                         Add an account manually
                       </Button>
-                      {manualAccountAdded && (
-                        <p role="status" className="mt-2 text-sm text-muted-foreground">
-                          Account added. You can manage it on the Accounts page.
+                      {accountError && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {accountError}
                         </p>
+                      )}
+                      {manualAccounts.length > 0 && (
+                        <ul className="mx-auto mt-3 max-w-md divide-y rounded-lg border text-left">
+                          {manualAccounts.map((account) => (
+                            <li
+                              key={account.id}
+                              className="flex items-center justify-between gap-3 p-3"
+                            >
+                              <div>
+                                <p className="font-medium">{account.name}</p>
+                                <p className="text-sm text-muted-foreground">
+                                  {account.type} ·{' '}
+                                  {account.currentBalance.toLocaleString(undefined, {
+                                    style: 'currency',
+                                    currency: 'USD',
+                                  })}
+                                </p>
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Edit ${account.name}`}
+                                title="Edit account"
+                                onClick={() => {
+                                  setEditingAccount(account);
+                                  setManualAccountOpen(true);
+                                }}
+                              >
+                                <Pencil className="size-4" />
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
                       )}
                     </div>
                     <Dialog open={manualAccountOpen} onOpenChange={setManualAccountOpen}>
                       <DialogContent>
                         <DialogHeader>
-                          <DialogTitle>Add a manual account</DialogTitle>
+                          <DialogTitle>
+                            {editingAccount ? 'Edit manual account' : 'Add a manual account'}
+                          </DialogTitle>
                           <DialogDescription>
                             Save an account and its current balance to your ledger.
                           </DialogDescription>
                         </DialogHeader>
                         <AddAccountForm
+                          key={editingAccount?.id ?? 'new'}
+                          account={editingAccount}
                           onAccountAdded={() => {
                             setManualAccountOpen(false);
-                            setManualAccountAdded(true);
+                            void loadAccounts();
                           }}
                         />
                       </DialogContent>

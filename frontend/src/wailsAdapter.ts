@@ -29,6 +29,7 @@ export const GetOnboardingDraft = call('GetOnboardingDraft') as () => Promise<st
 export const SaveOnboardingDraft = call('SaveOnboardingDraft') as (data: string) => Promise<void>;
 export const UnlockHousehold = call('UnlockHousehold');
 export const GetAccounts = call('GetAccounts');
+export const UpdateManualAccount = call('UpdateManualAccount');
 export const GetTransactions = call('GetTransactions');
 export const SaveStatementReview = call('SaveStatementReview') as (
   payload: string
