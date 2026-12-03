@@ -2,7 +2,7 @@ import PracticePage from './pages/PracticePage';
 import { createPracticeSession, setPracticeSession, type PracticeSession } from './lib/practice';
 import { GetBankFeedView, GetHouseholdStatus, UnlockHousehold } from './wailsAdapter';
 import { type TransactionFilter } from './lib/transactionBrowser';
-import CalendarPage from './pages/CalendarPage';
+import RecurringPage from './pages/CalendarPage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
 import AppShell from './components/layout/AppShell';
@@ -33,7 +33,7 @@ type View =
   | 'Budgets'
   | 'Reports'
   | 'Settings'
-  | 'Calendar';
+  | 'Recurring';
 
 function BudgetApp({ onPractice }: { onPractice: () => void }) {
   const [hasOnboarded, setHasOnboarded] = useState(() => hasCompletedOnboarding());
@@ -126,8 +126,8 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
     switch (currentView) {
       case 'Dashboard':
         return <DashboardPage onNavigate={navigate} />;
-      case 'Calendar':
-        return <CalendarPage />;
+      case 'Recurring':
+        return <RecurringPage />;
       case 'Accounts':
         return <AccountsPage onBrowseTransactions={browseTransactions} />;
       case 'Categories':
@@ -140,17 +140,20 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
           />
         );
       case 'Budgets':
-        return <BudgetPage onBrowseTransactions={browseTransactions} />;
+        return (
+          <BudgetPage
+            onBrowseTransactions={browseTransactions}
+            onRecurring={() => navigate('Recurring')}
+          />
+        );
       case 'Reports':
         return <ReportsPage />;
       case 'Settings':
-        return (
-          <SettingsPage onCalendar={() => setCurrentView('Calendar')} onPractice={onPractice} />
-        );
+        return <SettingsPage onRecurring={() => navigate('Recurring')} onPractice={onPractice} />;
       default:
         return <DashboardPage onNavigate={navigate} />;
     }
-  }, [currentView, transactionFilter, browseTransactions, onPractice]);
+  }, [currentView, transactionFilter, browseTransactions, navigate, onPractice]);
 
   if (isCheckingLedger || startupError) {
     return (
@@ -319,7 +322,8 @@ export default function App() {
           )}
           {status === 'error' && (
             <p role="alert">
-              Household settings could not be read. Check access and reopen Finstrel.
+              Finstrel could not open your ledger or read your household settings. Check access and
+              reopen Finstrel.
             </p>
           )}
           {status === 'locked' && (

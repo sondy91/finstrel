@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import TransactionsPage from './TransactionsPage';
@@ -10,6 +10,9 @@ vi.mock('@/wailsAdapter', () => ({
   GetBankFeedView: vi.fn(),
   GetCategories: vi.fn(),
   GetTransactions: vi.fn(),
+  SaveStatementReview: vi.fn(),
+  ListStatementReviews: vi.fn(),
+  GetStatementReview: vi.fn(),
   SetBankTransactionCategory: vi.fn(),
   SetBankTransactionExcluded: vi.fn(),
 }));
@@ -96,6 +99,77 @@ beforeEach(() => {
     items: [alpha, beta],
   });
 });
+it('previews a local statement from Transactions and discards it on close', async () => {
+  const user = userEvent.setup();
+  const file = new File([], 'checking.csv', { type: 'text/csv' });
+  Object.defineProperty(file, 'arrayBuffer', {
+    value: async () =>
+      new TextEncoder().encode(
+        'Date,Description,Amount\n2026-10-16,Statement purchase,-25.00\n2026-10-16,Another purchase,-25.00\n2026-10-17,Refund,2.34'
+      ).buffer,
+  });
+  render(<TransactionsPage />);
+  const trigger = screen.getByRole('button', { name: 'Preview CSV' });
+  await user.click(trigger);
+  await user.upload(screen.getByLabelText('Statement file'), file);
+  await user.selectOptions(await screen.findByLabelText('Date column'), '0');
+  await user.selectOptions(screen.getByLabelText('Description column'), '1');
+  await user.selectOptions(screen.getByLabelText('Amount column'), '2');
+  await user.selectOptions(screen.getByLabelText('Money out or card purchases'), 'keep');
+
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Statement purchase');
+  expect(dialog).toHaveTextContent('Net activity: -$47.66');
+  await user.selectOptions(screen.getByLabelText('Manual account'), '1');
+  const match = screen.getByLabelText('Match for CSV record 2');
+  await user.selectOptions(
+    match,
+    within(match).getByRole('option', { name: /Manual grocery entry/ })
+  );
+  await user.click(screen.getByRole('button', { name: 'Next match' }));
+  expect(
+    within(screen.getByLabelText('Match for CSV record 3')).getByRole('option', {
+      name: /Manual grocery entry/,
+    })
+  ).toBeDisabled();
+  expect(dialog).toHaveTextContent('1 confirmed · 1 rows to review');
+  expect(dialog).toHaveTextContent('Net activity: -$47.66');
+
+  await user.selectOptions(screen.getByLabelText('Statement balance type'), 'cash');
+  fireEvent.change(screen.getByLabelText('First statement day'), {
+    target: { value: '2026-10-01' },
+  });
+  fireEvent.change(screen.getByLabelText('Last statement day'), {
+    target: { value: '2026-10-31' },
+  });
+  await user.type(screen.getByLabelText('Opening balance (USD)'), '100');
+  await user.type(screen.getByLabelText('Statement closing balance (USD)'), '52.34');
+  vi.mocked(api.SaveStatementReview).mockResolvedValue({ id: 1, created: true });
+  await user.click(screen.getByRole('button', { name: 'Save statement review' }));
+  expect(await screen.findByText(/Review saved/)).toBeInTheDocument();
+  const payload = vi.mocked(api.SaveStatementReview).mock.calls[0][0];
+  expect(JSON.parse(payload).matches).toEqual([
+    { number: 2, source: 'manual', account: '1', entry: 'manual-1' },
+  ]);
+  vi.mocked(api.ListStatementReviews).mockResolvedValue([
+    { id: 1, label: 'Manual checking', from: '2026-10-01', to: '2026-10-31' },
+  ]);
+  vi.mocked(api.GetStatementReview).mockResolvedValue(payload);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', { name: 'Saved statement reviews' }));
+  await user.click(await screen.findByRole('button', { name: /Manual checking/ }));
+  expect(await screen.findByText(/The balances agree/)).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Statement purchase/ })).toHaveTextContent('Manual entry');
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await user.click(trigger);
+  expect(
+    within(screen.getByRole('dialog')).queryByText('Statement purchase')
+  ).not.toBeInTheDocument();
+});
+
 it('saves a budget category for a connected transaction', async () => {
   const user = userEvent.setup();
   vi.mocked(api.SetBankTransactionCategory).mockResolvedValue({

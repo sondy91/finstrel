@@ -13,6 +13,7 @@ interface AddCategoryFormProps {
   onCategoryAdded: (keepOpen: boolean) => void;
   categories?: Category[];
   categoryToEdit?: Category | null;
+  initialCategory?: { type: 'Income' | 'Expense'; parentId?: number };
 }
 
 interface CategoryFormData {
@@ -26,13 +27,15 @@ const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
   onCategoryAdded,
   categories: propCategories,
   categoryToEdit,
+  initialCategory,
 }) => {
-  const [formData, setFormData] = useState<CategoryFormData>({
+  const newCategory = (): CategoryFormData => ({
     name: '',
-    type: 'Expense',
-    parentCategoryID: '0',
+    type: initialCategory?.type ?? 'Expense',
+    parentCategoryID: String(initialCategory?.parentId ?? 0),
     defaultAmount: '0',
   });
+  const [formData, setFormData] = useState<CategoryFormData>(newCategory);
   const [existingCategories, setExistingCategories] = useState<Category[]>(propCategories || []);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +123,7 @@ const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
       if (addAnother && !isEditMode) {
         setFormData((prevData) => ({ ...prevData, name: '' }));
       } else {
-        setFormData({ name: '', type: 'Expense', parentCategoryID: '0', defaultAmount: '0' });
+        setFormData(newCategory());
       }
 
       const cats = await GetCategories();
@@ -145,10 +148,6 @@ const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-medium">{isEditMode ? 'Edit Category' : 'Add New Category'}</h3>
-      </div>
-
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
       {successMessage && (
         <p className="text-sm font-medium text-green-600 dark:text-green-400">{successMessage}</p>
@@ -198,7 +197,7 @@ const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="defaultAmount">Usual amount per budget period</Label>
+        <Label htmlFor="defaultAmount">Usual amount per budget</Label>
         <Input
           id="defaultAmount"
           name="defaultAmount"
@@ -208,9 +207,7 @@ const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
           value={formData.defaultAmount}
           onChange={handleInputChange}
         />
-        <p className="text-xs text-muted-foreground">
-          Copied into future budget periods; edits to a period will not change this amount.
-        </p>
+        <p className="text-xs text-muted-foreground">New budgets start with this amount.</p>
       </div>
 
       {!isEditMode && (

@@ -746,3 +746,29 @@ func TestReopenExpiredReconnectKeepsExistingItem(t *testing.T) {
 		t.Fatal("renewed reconnect lost the original Item", err)
 	}
 }
+
+func TestClearArchivedHistoryKeepsConnectedBank(t *testing.T) {
+	s, _ := fixtureService(t, func(string, map[string]any) (int, any) { return 500, nil })
+	seed(t, s, record{Item: emptyItem("active", "Active")})
+	state, err := s.vault.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.ArchivedItems = []Item{{ID: "disconnected", Transactions: []Transaction{{ID: "old"}}}}
+	if err := s.vault.save(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearArchivedHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.View()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.ArchivedItems) != 0 || len(view.Items) != 1 || view.Items[0].ID != "active" {
+		t.Fatalf("unexpected bank history after reset: %+v", view)
+	}
+	if err := s.ClearArchivedHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

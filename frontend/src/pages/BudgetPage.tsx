@@ -2,7 +2,9 @@ import { type TransactionFilter } from '@/lib/transactionBrowser';
 import { onBankFeedsUpdated } from '@/lib/bankUpdates';
 import { errorText, nextBudgetDates } from '@/lib/planning';
 import BudgetDateFields from '@/components/BudgetDateFields';
+import ScheduledActivityPreview from '@/components/ScheduledActivityPreview';
 import BudgetCloseoutPanel from '@/components/BudgetCloseoutPanel';
+import BudgetDefaultsDialog from '@/components/BudgetDefaultsDialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,9 +58,10 @@ import {
   UpdateBudgetPeriodStatus,
 } from '../wailsAdapter';
 
-const BudgetPage: React.FC<{ onBrowseTransactions?: (filter: TransactionFilter) => void }> = ({
-  onBrowseTransactions,
-}) => {
+const BudgetPage: React.FC<{
+  onBrowseTransactions?: (filter: TransactionFilter) => void;
+  onRecurring?: () => void;
+}> = ({ onBrowseTransactions, onRecurring }) => {
   const money = (value: number) => `${value < 0 ? '-' : ''}$${formatMoney(Math.abs(value))}`;
   const [budgetPeriods, setBudgetPeriods] = useState<models.BudgetPeriod[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -400,27 +403,35 @@ const BudgetPage: React.FC<{ onBrowseTransactions?: (filter: TransactionFilter) 
 
   return (
     <div className="page-container max-w-7xl mx-auto py-8 px-6">
-      <div className="flex items-center justify-between mb-8">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Budget Management</h1>
           <p className="text-muted-foreground mt-2">
             Manage your budget periods and envelope allocations.
           </p>
         </div>
-        <Dialog open={isCreatePeriodOpen} onOpenChange={setIsCreatePeriodOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Create New Period
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create New Budget Period</DialogTitle>
-            </DialogHeader>
-            <AddBudgetPeriodForm onBudgetPeriodAdded={handleBudgetPeriodAdded} />
-          </DialogContent>
-        </Dialog>
+        <div className="flex flex-wrap gap-2">
+          <BudgetDefaultsDialog
+            categories={categories}
+            period={selectedPeriod}
+            disabled={isLoadingCategories || !!categoriesError}
+            onSaved={() => void fetchCategories()}
+          />
+          <Dialog open={isCreatePeriodOpen} onOpenChange={setIsCreatePeriodOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                Create New Period
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Create New Budget Period</DialogTitle>
+              </DialogHeader>
+              <AddBudgetPeriodForm onBudgetPeriodAdded={handleBudgetPeriodAdded} />
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <BudgetCloseoutPanel
@@ -458,6 +469,15 @@ const BudgetPage: React.FC<{ onBrowseTransactions?: (filter: TransactionFilter) 
 
       {/* Selected Period Details */}
       <div className="space-y-6">
+        {selectedPeriod && onRecurring && (
+          <ScheduledActivityPreview
+            key={`${selectedPeriod.startDate}-${selectedPeriod.endDate}`}
+            title="Scheduled this budget period"
+            from={String(selectedPeriod.startDate).slice(0, 10)}
+            to={String(selectedPeriod.endDate).slice(0, 10)}
+            onRecurring={onRecurring}
+          />
+        )}
         {selectedPeriod ? (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

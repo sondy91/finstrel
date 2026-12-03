@@ -1,0 +1,56 @@
+package database
+
+import (
+	"fmt"
+	"math"
+)
+
+func GetBudgetDefaultAmountsFromPeriod(periodID int64) (map[int64]float64, error) {
+	rows, err := GetDB().Query(`
+		SELECT a.category_id, a.allocated_amount - COALESCE(carry.amount, 0)
+		FROM budget_allocations a
+		LEFT JOIN (
+			SELECT e.category_id, SUM(e.amount) AS amount
+			FROM budget_handoffs h
+			JOIN budget_carry_entries e ON e.handoff_id = h.id
+			WHERE h.target_period_id = ?
+			GROUP BY e.category_id
+		) carry ON carry.category_id = a.category_id
+		WHERE a.budget_period_id = ?`, periodID, periodID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	amounts := map[int64]float64{}
+	for rows.Next() {
+		var id int64
+		var amount float64
+		if err := rows.Scan(&id, &amount); err != nil {
+			return nil, err
+		}
+		amounts[id] = math.Max(0, math.Round(amount*100)/100)
+	}
+	return amounts, rows.Err()
+}
+
+func SaveBudgetDefaults(amounts map[int64]float64) error {
+	tx, err := GetDB().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id, amount := range amounts {
+		result, err := tx.Exec("UPDATE categories SET default_amount = ? WHERE id = ?", amount, id)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return fmt.Errorf("a category was removed; reopen Budget defaults and try again")
+		}
+	}
+	return tx.Commit()
+}

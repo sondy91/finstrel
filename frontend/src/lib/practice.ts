@@ -481,6 +481,27 @@ export function createPracticeSession(cached?: BankFeedView, now = new Date()): 
       return next;
     },
     PopulateBudgetPeriodFromDefaults: populate,
+    GetBudgetDefaultAmountsFromPeriod: (id: number) => {
+      const carry = handoffs.find((handoff) => handoff.targetId === id)?.amounts;
+      return Object.fromEntries(
+        allocations
+          .filter((allocation) => allocation.budgetPeriodId === id)
+          .map((allocation) => [
+            allocation.categoryId,
+            Math.max(
+              0,
+              Math.round(
+                (allocation.allocatedAmount - (carry?.[allocation.categoryId] ?? 0)) * 100
+              ) / 100
+            ),
+          ])
+      );
+    },
+    SaveBudgetDefaults: (amounts: Record<number, number>) => {
+      for (const category of categories) {
+        if (amounts[category.id] !== undefined) category.defaultAmount = amounts[category.id];
+      }
+    },
     UpdateBudgetPeriod: (id: number, name: string, startDate: string, endDate: string) => {
       const earlier = handoffs.find((h) => h.targetId === id);
       const later = handoffs.find((h) => h.sourceId === id);

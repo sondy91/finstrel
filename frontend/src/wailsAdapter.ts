@@ -25,9 +25,18 @@ const call =
 
 // Export the specific functions currently used by the app
 export const GetHouseholdStatus = call('GetHouseholdStatus');
+export const GetOnboardingDraft = call('GetOnboardingDraft') as () => Promise<string>;
+export const SaveOnboardingDraft = call('SaveOnboardingDraft') as (data: string) => Promise<void>;
 export const UnlockHousehold = call('UnlockHousehold');
 export const GetAccounts = call('GetAccounts');
 export const GetTransactions = call('GetTransactions');
+export const SaveStatementReview = call('SaveStatementReview') as (
+  payload: string
+) => Promise<{ id: number; created: boolean }>;
+export const ListStatementReviews = call('ListStatementReviews') as () => Promise<
+  { id: number; label: string; from: string; to: string }[] | null
+>;
+export const GetStatementReview = call('GetStatementReview') as (id: number) => Promise<string>;
 export const GetCategories = call('GetCategories');
 export const AddCategory = call('AddCategory');
 export const AddCategoryWithDefault = call('AddCategoryWithDefault');
@@ -50,6 +59,12 @@ export const GetBudgetPeriods = call('GetBudgetPeriods');
 export const AddBudgetPeriod = call('AddBudgetPeriod');
 export const UpdateBudgetPeriod = call('UpdateBudgetPeriod');
 export const PopulateBudgetPeriodFromDefaults = call('PopulateBudgetPeriodFromDefaults');
+export const GetBudgetDefaultAmountsFromPeriod = call('GetBudgetDefaultAmountsFromPeriod') as (
+  id: number
+) => Promise<Record<number, number>>;
+export const SaveBudgetDefaults = call('SaveBudgetDefaults') as (
+  amounts: Record<number, number>
+) => Promise<void>;
 export const CloseAndCreateBudgetPeriod = call('CloseAndCreateBudgetPeriod');
 export const StartNextBudget = call('StartNextBudget');
 export const GetCarryStatus = call('GetCarryStatus');
@@ -82,6 +97,7 @@ export const CancelBankLink = call('CancelBankLink');
 
 export const GetIncomeSchedules = call('GetIncomeSchedules');
 export const SaveIncomeSchedule = call('SaveIncomeSchedule');
+export const DeleteIncomeSchedule = call('DeleteIncomeSchedule');
 export const SeedOnboarding = call('SeedOnboarding');
 export const SaveBillSchedule = call('SaveBillSchedule');
 export const GetPlanningCalendar = call('GetPlanningCalendar');

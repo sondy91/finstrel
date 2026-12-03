@@ -20,10 +20,10 @@ import { clearBudgetSeeded, clearOnboardingData } from '@/lib/onboarding';
 import { ClearAllData, GetCashFlowSettings, UpdateCashFlowSettings } from '@/wailsAdapter';
 
 export default function SettingsPage({
-  onCalendar,
+  onRecurring,
   onPractice,
 }: {
-  onCalendar?: () => void;
+  onRecurring?: () => void;
   onPractice?: () => void;
 }) {
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
@@ -77,7 +77,7 @@ export default function SettingsPage({
       window.location.reload();
     } catch (error) {
       console.error('Failed to clear data:', error);
-      alert('Failed to clear data. Check console for details.');
+      alert(`Failed to clear data: ${error instanceof Error ? error.message : String(error)}`);
       setIsDeleting(false);
     }
   };
@@ -113,7 +113,7 @@ export default function SettingsPage({
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Income schedules in Calendar determine the next payday when active. This date is a
+              Income schedules in Recurring determine the next payday when active. This date is a
               fallback when no income schedule is active.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -154,7 +154,7 @@ export default function SettingsPage({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Button onClick={onCalendar}>Open calendar</Button>
+            <Button onClick={onRecurring}>Open Recurring</Button>
           </CardContent>
         </Card>
 
@@ -224,9 +224,9 @@ export default function SettingsPage({
                 <h3 className="font-semibold text-destructive mb-2">Clear Manual Budget Data</h3>
                 <p className="text-sm text-muted-foreground mb-4">
                   Permanently delete manually tracked accounts, categories, transactions, budgets,
-                  and settings. This action cannot be undone and will restart the onboarding wizard.
-                  Manage connected banks and remove imported bank data with Disconnect on the
-                  Accounts page.
+                  saved statement reviews, and settings. This action cannot be undone and will
+                  restart the onboarding wizard. Manage connected banks and remove imported bank
+                  data with Disconnect on the Accounts page.
                 </p>
                 <Button
                   variant="destructive"
@@ -274,11 +274,13 @@ export default function SettingsPage({
                 <li>All manually tracked financial accounts</li>
                 <li>All categories and transactions</li>
                 <li>All budget periods and allocations</li>
+                <li>All saved statement reviews</li>
+                <li>Imported history from disconnected banks</li>
                 <li>All settings and preferences</li>
               </ul>
               <p>
-                Bank connections and imported bank data are managed separately with Disconnect on
-                the Accounts page.
+                Connected banks and their imported history remain available. Disconnect a bank
+                before clearing data if you also want to remove its imported history.
               </p>
               <p className="text-destructive font-semibold">
                 This action cannot be undone. You will need to complete the onboarding wizard again.

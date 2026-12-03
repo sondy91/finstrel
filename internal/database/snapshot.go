@@ -16,6 +16,10 @@ import (
 // CreateSnapshot creates a consistent SQLite copy without modifying the source
 // or replacing an existing destination. It does not activate the new copy.
 func CreateSnapshot(ctx context.Context, source, destination string) error {
+	return createSnapshot(ctx, source, destination, false)
+}
+
+func createSnapshot(ctx context.Context, source, destination string, requireLedger bool) error {
 	src, err := filepath.Abs(source)
 	if err != nil {
 		return err
@@ -108,6 +112,18 @@ func CreateSnapshot(ctx context.Context, source, destination string) error {
 	}
 	if check != "ok" {
 		return fmt.Errorf("snapshot integrity check failed: %s", check)
+	}
+	if requireLedger {
+		var count int
+		if err := targetConn.QueryRowContext(ctx, `
+			SELECT count(*) FROM sqlite_master
+			WHERE type = 'table' AND name IN ('budget_periods', 'categories', 'transactions')
+		`).Scan(&count); err != nil {
+			return fmt.Errorf("inspect ledger snapshot: %w", err)
+		}
+		if count != 3 {
+			return errors.New("the selected file is not a recognized Finstrel ledger")
+		}
 	}
 	if err = targetConn.Close(); err != nil {
 		return err

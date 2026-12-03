@@ -54,6 +54,26 @@ Finstrel is designed to replace spreadsheet-based budgeting with a streamlined, 
 
 If you have some issues and are on Ubuntu 24.04, check out the [contributing](CONTRIBUTING.md) file for some helpful tips.
 
+### Local ledger
+
+Regular desktop and `wails dev` launches under the same OS account use one ledger.
+On macOS it lives at `~/Library/Application Support/finstrel/finstrel.db`.
+On Linux it lives at `$XDG_CONFIG_HOME/finstrel/finstrel.db` (normally
+`~/.config/finstrel/finstrel.db`), and on Windows at `%APPDATA%\finstrel\finstrel.db`.
+An explicitly selected shared household uses its own ledger.
+
+On the first launch, Finstrel copies a legacy `finstrel.db` from the launch
+directory if one exists. The original file stays in place. If the ledger you
+want is elsewhere, import it before the first launch:
+
+```bash
+go run ./cmd/finstrel-ledger import /path/to/finstrel.db
+```
+
+The import checks the snapshot and refuses to replace a ledger at the
+destination. For manual recovery, close all instances before moving ledger files
+and keep a backup of the current ledger and any SQLite sidecar files.
+
 ## 📸 Screenshots
 
 ### Setup Wizard

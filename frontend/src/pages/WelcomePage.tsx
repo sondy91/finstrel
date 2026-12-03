@@ -21,6 +21,14 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { Button } from '@/components/ui/button';
 import BrandMark from '@/components/BrandMark';
 import BankConnectionsPanel from '@/components/BankConnectionsPanel';
+import AddAccountForm from '@/components/AddAccountForm';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import BudgetDateFields from '@/components/BudgetDateFields';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -29,6 +37,7 @@ import { Select } from '@/components/ui/select';
 import { Steps } from '@/components/ui/steps';
 import { saveOnboardingData, type OnboardingData } from '@/lib/onboarding';
 import { dateKey } from '@/lib/planning';
+import { GetOnboardingDraft, SaveOnboardingDraft } from '@/wailsAdapter';
 
 type WelcomePageProps = {
   onGetStarted: () => void;
@@ -52,9 +61,9 @@ type OnboardingDraft = {
   cadence: string;
   paychecks: PaycheckDraft[];
 };
-function readDraft(): OnboardingDraft | null {
+function readDraft(raw?: string): OnboardingDraft | null {
   try {
-    const value = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    const value = JSON.parse(raw || localStorage.getItem(DRAFT_KEY) || 'null');
     if (
       !value ||
       !Number.isInteger(value.step) ||
@@ -77,9 +86,41 @@ function readDraft(): OnboardingDraft | null {
 }
 const LogoMark = () => <BrandMark className="mx-auto mb-6 h-32 w-32" />;
 
-export default function WelcomePage({ onGetStarted, onPractice }: WelcomePageProps) {
+let pendingSave = Promise.resolve();
+
+export default function WelcomePage(props: WelcomePageProps) {
+  const [loaded, setLoaded] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<OnboardingDraft | null>(null);
+  useEffect(() => {
+    let active = true;
+    pendingSave
+      .then(() => GetOnboardingDraft())
+      .then((raw) => {
+        if (active) setSavedDraft(readDraft(raw));
+      })
+      .catch(() => {
+        if (active) setSavedDraft(readDraft());
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!loaded) return <p role="status">Loading setup…</p>;
+  return <WelcomeWizard {...props} savedDraft={savedDraft} />;
+}
+
+function WelcomeWizard({
+  onGetStarted,
+  onPractice,
+  savedDraft,
+}: WelcomePageProps & { savedDraft: OnboardingDraft | null }) {
+  const [manualAccountOpen, setManualAccountOpen] = useState(false);
+  const [manualAccountAdded, setManualAccountAdded] = useState(false);
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
-  const [draft] = useState(readDraft);
+  const [draft] = useState(savedDraft);
   const [currentStep, setCurrentStep] = useState(draft?.step ?? 1);
   const [withPartner, setWithPartner] = useState<boolean | null>(draft?.withPartner ?? null);
   const [onboardingData, setOnboardingData] = useState<OnboardingData>(
@@ -114,19 +155,19 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        DRAFT_KEY,
-        JSON.stringify({
-          step: currentStep,
-          withPartner,
-          data: onboardingData,
-          amounts: defaultAmountDrafts,
-          start: budgetStart,
-          end: budgetEnd,
-          cadence: budgetCadence,
-          paychecks,
-        })
-      );
+      const serialized = JSON.stringify({
+        step: currentStep,
+        withPartner,
+        data: onboardingData,
+        amounts: defaultAmountDrafts,
+        start: budgetStart,
+        end: budgetEnd,
+        cadence: budgetCadence,
+        paychecks,
+      });
+      localStorage.setItem(DRAFT_KEY, serialized);
+      pendingSave = pendingSave.catch(() => {}).then(() => SaveOnboardingDraft(serialized));
+      void pendingSave.catch((error) => console.error('Failed to save onboarding draft:', error));
     } catch (error) {
       console.error('Failed to save onboarding draft:', error);
     }
@@ -259,6 +300,8 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
       };
       saveOnboardingData(completedData);
       localStorage.removeItem(DRAFT_KEY);
+      pendingSave = pendingSave.catch(() => {}).then(() => SaveOnboardingDraft(''));
+      void pendingSave.catch((error) => console.error('Failed to clear onboarding draft:', error));
       onGetStarted();
     }
   };
@@ -325,9 +368,9 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
               )}
               {step === 'Connect accounts' && (
                 <div className="space-y-3">
-                  <h1 className="text-3xl font-semibold tracking-tight">Connect an account</h1>
+                  <h1 className="text-3xl font-semibold tracking-tight">Add an account</h1>
                   <p className="text-base text-muted-foreground">
-                    Optionally connect a bank to explore your accounts and transactions.
+                    Connect a bank or add an account manually. You can also do this later.
                   </p>
                 </div>
               )}
@@ -505,6 +548,36 @@ export default function WelcomePage({ onGetStarted, onPractice }: WelcomePagePro
                 {step === 'Connect accounts' && (
                   <div className="w-full">
                     <BankConnectionsPanel centerControls />
+                    <div className="text-center">
+                      <Button
+                        variant="link"
+                        type="button"
+                        onClick={() => setManualAccountOpen(true)}
+                      >
+                        Add an account manually
+                      </Button>
+                      {manualAccountAdded && (
+                        <p role="status" className="mt-2 text-sm text-muted-foreground">
+                          Account added. You can manage it on the Accounts page.
+                        </p>
+                      )}
+                    </div>
+                    <Dialog open={manualAccountOpen} onOpenChange={setManualAccountOpen}>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Add a manual account</DialogTitle>
+                          <DialogDescription>
+                            Save an account and its current balance to your ledger.
+                          </DialogDescription>
+                        </DialogHeader>
+                        <AddAccountForm
+                          onAccountAdded={() => {
+                            setManualAccountOpen(false);
+                            setManualAccountAdded(true);
+                          }}
+                        />
+                      </DialogContent>
+                    </Dialog>
                   </div>
                 )}
                 {step === 'Budget period' && (

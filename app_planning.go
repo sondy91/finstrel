@@ -15,6 +15,13 @@ import (
 func (a *App) GetIncomeSchedules() ([]models.IncomeSchedule, error) {
 	return database.GetIncomeSchedules()
 }
+
+func (a *App) DeleteIncomeSchedule(id int64) error {
+	if id <= 0 {
+		return fmt.Errorf("invalid income schedule ID")
+	}
+	return database.DeleteIncomeSchedule(id)
+}
 func validPlannedAmount(name string, amount float64) error {
 	if strings.TrimSpace(name) == "" || amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return fmt.Errorf("enter a name and a finite, non-negative amount")

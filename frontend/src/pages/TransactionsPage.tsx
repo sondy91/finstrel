@@ -12,6 +12,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import AddTransactionForm from '@/components/AddTransactionForm';
+import StatementCsvPreview from '@/components/StatementCsvPreview';
+import SavedStatementReviews from '@/components/SavedStatementReviews';
+import { getPracticeSession } from '@/lib/practice';
 import { type BankFeedView } from '@/components/BankConnectionsPanel';
 import {
   GetAccounts,
@@ -249,10 +252,36 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
             Follow the spending back to its account.
           </p>
         </div>
-        <Button onClick={() => setAdding(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add manual entry
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {!getPracticeSession() && <SavedStatementReviews />}
+          <StatementCsvPreview
+            accounts={[
+              ...accounts.map((account) => ({
+                key: String(account.id),
+                label: account.name,
+                source: 'manual' as const,
+              })),
+              ...allBankItems.flatMap((item) =>
+                item.accounts
+                  .filter(
+                    (account) =>
+                      account.currency === 'USD' &&
+                      supportsBankHistory(account, item.transactions || [])
+                  )
+                  .map((account) => ({
+                    key: JSON.stringify([item.id, account.id]),
+                    label: `${account.name}${account.mask ? ` · ••${account.mask}` : ''} · ${item.institution}${item.status === 'disconnected' ? ' · Disconnected' : ''}${feeds?.environment === 'sandbox' ? ' · Sandbox' : ''}`,
+                    source: 'connected' as const,
+                  }))
+              ),
+            ]}
+            existing={[...manualRows, ...connectedRows]}
+          />
+          <Button onClick={() => setAdding(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add manual entry
+          </Button>
+        </div>
       </header>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
         <div className="flex gap-1" role="group" aria-label="Transaction source">

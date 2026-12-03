@@ -9,6 +9,9 @@ vi.mock('../../components/BankConnectionsPanel', () => ({
   default: () => <div>Bank connection controls</div>,
 }));
 vi.mock('@/wailsAdapter', () => ({
+  AddAccount: vi.fn(async (name: string) => ({ name })),
+  GetOnboardingDraft: vi.fn(async () => ''),
+  SaveOnboardingDraft: vi.fn(async () => {}),
   PreviewBudgetWindow: vi.fn(async (start: string) => {
     const [year, month] = start.split('-').map(Number);
     const last = new Date(year, month, 0).getDate();
@@ -53,13 +56,13 @@ describe('WelcomePage', () => {
 
   it('restores the current step and entered choices after a reload', async () => {
     const first = renderWelcome();
-    await first.user.click(screen.getByRole('button', { name: /get started/i }));
+    await first.user.click(await screen.findByRole('button', { name: /get started/i }));
     await first.user.click(screen.getByRole('button', { name: /continue/i }));
     await first.user.click(screen.getByLabelText(/select goal: pay off debt/i));
     await first.user.click(screen.getByRole('button', { name: /continue/i }));
     first.unmount();
     const second = renderWelcome();
-    expect(screen.getByRole('button', { name: /^no$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^no$/i })).toBeInTheDocument();
     await second.user.click(screen.getByRole('button', { name: /back/i }));
     expect(screen.getByLabelText(/select goal: pay off debt/i)).toHaveClass('border-primary');
   });
@@ -67,10 +70,12 @@ describe('WelcomePage', () => {
   it('renders hero copy and primary action', async () => {
     const { user } = renderWelcome();
 
-    expect(screen.getByRole('heading', { name: /welcome to finstrel/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /welcome to finstrel/i })
+    ).toBeInTheDocument();
     expect(screen.getByText(/plan budgets and track envelopes/i)).toBeInTheDocument();
 
-    const cta = screen.getByRole('button', { name: /get started/i });
+    const cta = await screen.findByRole('button', { name: /get started/i });
     expect(cta).toBeInTheDocument();
 
     const stepIndicators = screen.getAllByLabelText(/wizard step/i);
@@ -86,7 +91,7 @@ describe('WelcomePage', () => {
 
     expect(document.documentElement.classList.contains('dark')).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
 
     const lightModeBtn = screen.getByRole('button', { name: /light/i });
     await user.click(lightModeBtn);
@@ -98,7 +103,7 @@ describe('WelcomePage', () => {
   it('navigates to step 2 and allows accent color and theme selection', async () => {
     const { user } = renderWelcome();
 
-    const getStartedBtn = screen.getByRole('button', { name: /get started/i });
+    const getStartedBtn = await screen.findByRole('button', { name: /get started/i });
     await user.click(getStartedBtn);
 
     expect(screen.getByText(/customize your experience/i)).toBeInTheDocument();
@@ -117,7 +122,7 @@ describe('WelcomePage', () => {
 
   it('offers a logo-inspired gold accent in both themes', async () => {
     const { user } = renderWelcome();
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
     await user.click(screen.getByLabelText(/select gold accent/i));
     expect(window.localStorage.getItem('vestra-accent')).toBe('gold');
     expect(document.documentElement.style.getPropertyValue('--primary')).toBe('38 67% 69%');
@@ -128,7 +133,7 @@ describe('WelcomePage', () => {
   it('navigates back from step 2 to step 1', async () => {
     const { user } = renderWelcome();
 
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
     expect(screen.getByText(/customize your experience/i)).toBeInTheDocument();
 
     const backBtn = screen.getByRole('button', { name: /back/i });
@@ -140,7 +145,7 @@ describe('WelcomePage', () => {
   it('navigates to step 3 and allows goal selection', async () => {
     const { user } = renderWelcome();
 
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     expect(screen.getByText(/what are your goals\?/i)).toBeInTheDocument();
@@ -158,7 +163,7 @@ describe('WelcomePage', () => {
   });
   it('completes setup and saves the chosen category amounts', async () => {
     const { user, onGetStarted } = renderWelcome();
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
     await user.click(screen.getByRole('button', { name: /continue/i }));
     await user.click(screen.getByLabelText(/select goal: pay off debt/i));
     await user.click(screen.getByRole('button', { name: /continue/i }));
@@ -201,6 +206,11 @@ describe('WelcomePage', () => {
     await user.type(within(partner).getByLabelText('Second day of month'), '15');
     await user.click(screen.getByRole('button', { name: /continue/i }));
     expect(screen.getByText(/bank connection controls/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add an account manually' }));
+    await user.type(screen.getByLabelText('Account Name'), 'Checking');
+    await user.selectOptions(screen.getByLabelText('Account Type'), 'Loan');
+    await user.click(screen.getByRole('button', { name: 'Add Account' }));
+    expect(await screen.findByText(/Account added. You can manage it/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /finish setup/i }));
     expect(onGetStarted).toHaveBeenCalledOnce();
     expect(window.localStorage.getItem('vestra-onboarding-complete')).toBe('true');
@@ -231,7 +241,7 @@ describe('WelcomePage', () => {
 
   it('branches for partners and returns to the right step', async () => {
     const { user } = renderWelcome();
-    await user.click(screen.getByRole('button', { name: /get started/i }));
+    await user.click(await screen.findByRole('button', { name: /get started/i }));
     await user.click(screen.getByRole('button', { name: /continue/i }));
     await user.click(screen.getByLabelText(/select goal: pay off debt/i));
     await user.click(screen.getByRole('button', { name: /continue/i }));

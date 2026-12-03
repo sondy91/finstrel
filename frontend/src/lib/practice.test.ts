@@ -73,13 +73,16 @@ describe('practice household isolation', () => {
     try {
       setPracticeSession(createPracticeSession());
       for (const operation of Object.values(api)) {
-        await Promise.resolve(operation()).catch(() => undefined);
+        await Promise.resolve(Reflect.apply(operation, undefined, [])).catch(() => undefined);
       }
       expect(native).not.toHaveBeenCalled();
       await expect(api.ClearAllData()).rejects.toThrow('not available');
       await expect(api.StartBankLink()).rejects.toThrow('not available');
       await expect(api.ImportBankFeeds()).rejects.toThrow('not available');
       await expect(api.DisconnectBankFeed('test')).rejects.toThrow('not available');
+      await expect(api.SaveStatementReview('{}')).rejects.toThrow('not available');
+      await expect(api.ListStatementReviews()).rejects.toThrow('not available');
+      await expect(api.GetStatementReview(1)).rejects.toThrow('not available');
       expect(native).not.toHaveBeenCalled();
     } finally {
       window.go = original;

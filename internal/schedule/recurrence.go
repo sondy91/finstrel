@@ -13,6 +13,7 @@ type Rule struct {
 	AnchorDate string `json:"anchorDate"`
 	SecondDay  int    `json:"secondDay"`
 	EndDate    string `json:"endDate"`
+	Color      string `json:"color,omitempty"`
 }
 
 func (r Rule) Validate() error {

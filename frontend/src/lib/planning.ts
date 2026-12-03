@@ -3,6 +3,7 @@ export type Rule = {
   anchorDate: string;
   secondDay: number;
   endDate: string;
+  color?: string;
 };
 export type IncomeSchedule = {
   id: number;

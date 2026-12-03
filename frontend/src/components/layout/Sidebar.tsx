@@ -16,7 +16,15 @@ import { Button } from '@/components/ui/button';
 import BrandMark from '@/components/BrandMark';
 import { cn } from '@/lib/utils';
 
-type View = 'Dashboard' | 'Accounts' | 'Categories' | 'Transactions' | 'Budgets' | 'Reports' | 'Settings' | 'Calendar';
+type View =
+  | 'Dashboard'
+  | 'Accounts'
+  | 'Categories'
+  | 'Transactions'
+  | 'Budgets'
+  | 'Reports'
+  | 'Settings'
+  | 'Recurring';
 
 interface SidebarProps {
   currentView: View;
@@ -31,14 +39,18 @@ interface MobileSidebarProps extends SidebarProps {
 const navigationItems = [
   { id: 'Dashboard' as View, label: 'Dashboard', icon: Home },
   { id: 'Budgets' as View, label: 'Budgets', icon: Wallet },
-  { id: 'Calendar' as View, label: 'Calendar', icon: CalendarDays },
+  { id: 'Recurring' as View, label: 'Recurring', icon: CalendarDays },
   { id: 'Accounts' as View, label: 'Accounts', icon: CreditCard },
   { id: 'Transactions' as View, label: 'Transactions', icon: FolderKanban },
   { id: 'Categories' as View, label: 'Categories', icon: Tag },
   { id: 'Reports' as View, label: 'Reports', icon: BarChart3 },
 ];
 
-function SidebarContent({ currentView, onNavigate, onItemClick }: SidebarProps & { onItemClick?: () => void }) {
+function SidebarContent({
+  currentView,
+  onNavigate,
+  onItemClick,
+}: SidebarProps & { onItemClick?: () => void }) {
   return (
     <>
       {/* Logo/Brand */}
@@ -112,10 +124,7 @@ function MobileSidebar({ currentView, onNavigate, isOpen, onClose }: MobileSideb
   return (
     <>
       {/* Overlay */}
-      <div
-        className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={onClose} />
 
       {/* Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-card lg:hidden">

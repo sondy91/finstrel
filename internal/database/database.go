@@ -20,8 +20,7 @@ var db *sql.DB
 
 const dbFileName = "finstrel.db"
 
-// InitDB preserves the existing working-directory database until a household
-// is explicitly migrated and selected.
+// InitDB opens a working-directory ledger. Regular app startup uses OpenPersonalLedger.
 func InitDB() error { return InitDBAt(dbFileName) }
 
 // InitDBAt opens the given ledger path. It does not migrate or select a household.
@@ -311,6 +310,10 @@ func createTables() error {
 	}
 
 	if err := createPlanningTables(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(statementReviewsSchema); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -1285,9 +1288,16 @@ func min(a, b int) int {
 // WARNING: This is destructive and cannot be undone.
 func ClearAllData() error {
 	db := GetDB()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 
 	// Delete in order to respect foreign key constraints
 	tables := []string{
+		"statement_reviews",
+		"bank_account_labels",
 		"budget_carry_entries",
 		"budget_handoffs",
 		"budget_allocations",
@@ -1295,6 +1305,7 @@ func ClearAllData() error {
 		"income_schedules",
 		"bills",
 		"cash_flow_settings",
+		"onboarding_draft",
 		"transactions",
 		"budget_periods",
 		"categories",
@@ -1304,7 +1315,7 @@ func ClearAllData() error {
 
 	for _, table := range tables {
 		stmt := fmt.Sprintf("DELETE FROM %s", table)
-		_, err := db.Exec(stmt)
+		_, err := tx.Exec(stmt)
 		if err != nil {
 			log.Printf("Error clearing table %s: %v", table, err)
 			return fmt.Errorf("failed to clear table %s: %w", table, err)
@@ -1313,5 +1324,5 @@ func ClearAllData() error {
 	}
 
 	log.Println("All data cleared successfully")
-	return nil
+	return tx.Commit()
 }

@@ -12,7 +12,7 @@ Sharing imported data inside Finstrel does not give another person their partner
 
 ## Current boundaries
 
-- The SQLite database is named `finstrel.db` relative to the app's working directory. It is not yet in a stable shared location.
+- The personal SQLite ledger lives under the current user's application data directory. An explicitly selected shared household opens its own ledger.
 - Connected-bank snapshots are stored separately in an authenticated encrypted file under the current user's configuration directory. The encryption key and Plaid access tokens are in that user's credential store. The vault namespace depends on its absolute path.
 - Bank-feed operations take a cross-process lock around snapshot access, as well as a process mutex. This prevents cooperating current app processes from overwriting one another. Older versions do not use this lock and must not access a shared vault concurrently; cross-user lock-file permissions still require design and verification.
 - Practice mode is in-memory and is not evidence that two native user accounts can share persisted data.

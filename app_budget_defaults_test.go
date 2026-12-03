@@ -1,11 +1,53 @@
 package main
 
 import (
+	"finstrel/internal/database"
+	"finstrel/internal/models"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestSaveBudgetDefaultsFromPeriodExcludesRollover(t *testing.T) {
+	defer setupTempDBAppForAccount(t)()
+	app := NewApp()
+	food, err := app.AddCategoryWithDefault("Food", "Expense", nil, 100)
+	require.NoError(t, err)
+	rent, err := app.AddCategoryWithDefault("Rent", "Expense", nil, 700)
+	require.NoError(t, err)
+	first, err := app.AddBudgetPeriod("October", "2026-10-01", "2026-10-31", "Open")
+	require.NoError(t, err)
+	target, err := database.StartNextBudget(first.ID, models.BudgetPeriod{
+		Name:      "November",
+		StartDate: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		EndDate:   time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC),
+	}, map[int64]float64{food.ID: 70, rent.ID: -25})
+	require.NoError(t, err)
+	require.NoError(t, database.ReconcileCarry(target.ID, map[int64]float64{food.ID: 75, rent.ID: -25}))
+	foodAllocation, err := app.GetBudgetAllocation(target.ID, food.ID)
+	require.NoError(t, err)
+	_, err = app.UpdateBudgetAllocation(foodAllocation.ID, 200)
+	require.NoError(t, err)
+
+	plan, err := app.GetBudgetDefaultAmountsFromPeriod(target.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[int64]float64{food.ID: 125, rent.ID: 700}, plan)
+	require.Error(t, app.SaveBudgetDefaults(map[int64]float64{food.ID: 300, 99999: 50}))
+	categories, err := app.GetCategories()
+	require.NoError(t, err)
+	require.Contains(t, categories, food)
+	require.NoError(t, app.SaveBudgetDefaults(plan))
+
+	next, err := app.AddBudgetPeriod("December", "2026-12-01", "2026-12-31", "Open")
+	require.NoError(t, err)
+	fresh, err := app.GetBudgetAllocation(next.ID, food.ID)
+	require.NoError(t, err)
+	require.Equal(t, 125.0, fresh.AllocatedAmount)
+	source, err := app.GetBudgetAllocation(target.ID, food.ID)
+	require.NoError(t, err)
+	require.Equal(t, 200.0, source.AllocatedAmount)
+}
 
 func TestNewPeriodCopiesCategoryDefaultsAndPopulatePreservesEdits(t *testing.T) {
 	cleanup := setupTempDBAppForAccount(t)

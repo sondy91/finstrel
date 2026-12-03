@@ -87,6 +87,26 @@ func (s *Service) View() (View, error) {
 	return s.view(state), nil
 }
 
+// ClearArchivedHistory removes disconnected bank history while retaining active connections.
+func (s *Service) ClearArchivedHistory(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := s.vault.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	state, err := s.vault.load()
+	if err != nil {
+		return err
+	}
+	if len(state.ArchivedItems) == 0 {
+		return nil
+	}
+	state.ArchivedItems = nil
+	return s.vault.save(state)
+}
+
 // SetTransactionCategory stores a user-selected category alongside the encrypted feed.
 func (s *Service) SetTransactionCategory(itemID, transactionID string, categoryID int64) (View, error) {
 	return s.updateTransaction(itemID, transactionID, func(t *Transaction) { t.BudgetCategoryID = categoryID })

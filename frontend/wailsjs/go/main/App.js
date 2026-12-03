@@ -58,6 +58,10 @@ export function DeleteCategory(arg1) {
   return window['go']['main']['App']['DeleteCategory'](arg1);
 }
 
+export function DeleteIncomeSchedule(arg1) {
+  return window['go']['main']['App']['DeleteIncomeSchedule'](arg1);
+}
+
 export function DisconnectBankFeed(arg1) {
   return window['go']['main']['App']['DisconnectBankFeed'](arg1);
 }
@@ -68,6 +72,10 @@ export function FinishBankLink(arg1) {
 
 export function GetAccounts() {
   return window['go']['main']['App']['GetAccounts']();
+}
+
+export function GetBankAccountLabels() {
+  return window['go']['main']['App']['GetBankAccountLabels']();
 }
 
 export function GetBankFeedView() {
@@ -86,12 +94,20 @@ export function GetBudgetAllocationsByBudgetPeriodID(arg1) {
   return window['go']['main']['App']['GetBudgetAllocationsByBudgetPeriodID'](arg1);
 }
 
+export function GetBudgetDefaultAmountsFromPeriod(arg1) {
+  return window['go']['main']['App']['GetBudgetDefaultAmountsFromPeriod'](arg1);
+}
+
 export function GetBudgetPeriods() {
   return window['go']['main']['App']['GetBudgetPeriods']();
 }
 
 export function GetBudgetReview(arg1) {
   return window['go']['main']['App']['GetBudgetReview'](arg1);
+}
+
+export function GetCarryStatus(arg1) {
+  return window['go']['main']['App']['GetCarryStatus'](arg1);
 }
 
 export function GetCashFlowSettings() {
@@ -106,12 +122,24 @@ export function GetCategories() {
   return window['go']['main']['App']['GetCategories']();
 }
 
+export function GetHouseholdStatus() {
+  return window['go']['main']['App']['GetHouseholdStatus']();
+}
+
 export function GetIncomeSchedules() {
   return window['go']['main']['App']['GetIncomeSchedules']();
 }
 
+export function GetOnboardingDraft() {
+  return window['go']['main']['App']['GetOnboardingDraft']();
+}
+
 export function GetPlanningCalendar(arg1, arg2) {
   return window['go']['main']['App']['GetPlanningCalendar'](arg1, arg2);
+}
+
+export function GetStatementReview(arg1) {
+  return window['go']['main']['App']['GetStatementReview'](arg1);
 }
 
 export function GetTransactions() {
@@ -130,6 +158,10 @@ export function ImportBankFeeds() {
   return window['go']['main']['App']['ImportBankFeeds']();
 }
 
+export function ListStatementReviews() {
+  return window['go']['main']['App']['ListStatementReviews']();
+}
+
 export function PopulateBudgetPeriodFromDefaults(arg1) {
   return window['go']['main']['App']['PopulateBudgetPeriodFromDefaults'](arg1);
 }
@@ -138,16 +170,36 @@ export function PreviewBudgetWindow(arg1, arg2) {
   return window['go']['main']['App']['PreviewBudgetWindow'](arg1, arg2);
 }
 
+export function ReconcileBudgetCarry(arg1) {
+  return window['go']['main']['App']['ReconcileBudgetCarry'](arg1);
+}
+
 export function SaveBillSchedule(arg1) {
   return window['go']['main']['App']['SaveBillSchedule'](arg1);
+}
+
+export function SaveBudgetDefaults(arg1) {
+  return window['go']['main']['App']['SaveBudgetDefaults'](arg1);
 }
 
 export function SaveIncomeSchedule(arg1) {
   return window['go']['main']['App']['SaveIncomeSchedule'](arg1);
 }
 
+export function SaveOnboardingDraft(arg1) {
+  return window['go']['main']['App']['SaveOnboardingDraft'](arg1);
+}
+
+export function SaveStatementReview(arg1) {
+  return window['go']['main']['App']['SaveStatementReview'](arg1);
+}
+
 export function SeedOnboarding(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['SeedOnboarding'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function SetBankAccountLabel(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetBankAccountLabel'](arg1, arg2, arg3);
 }
 
 export function SetBankTransactionCategory(arg1, arg2, arg3) {
@@ -160,6 +212,14 @@ export function SetBankTransactionExcluded(arg1, arg2, arg3) {
 
 export function StartBankLink(arg1) {
   return window['go']['main']['App']['StartBankLink'](arg1);
+}
+
+export function StartNextBudget(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['StartNextBudget'](arg1, arg2, arg3, arg4);
+}
+
+export function UnlockHousehold(arg1) {
+  return window['go']['main']['App']['UnlockHousehold'](arg1);
 }
 
 export function UpdateAccountCashFlowInclusion(arg1, arg2) {

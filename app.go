@@ -97,9 +97,11 @@ func (a *App) startup(ctx context.Context) {
 		a.householdPath = selection.Path
 		return
 	}
-	err = database.InitDB()
+	err = database.OpenPersonalLedger(configDir)
 	if err != nil {
-		log.Fatalf("Failed to initialize database: %v", err)
+		log.Printf("Failed to open the Finstrel ledger: %v", err)
+		a.householdErr = fmt.Errorf("could not open the Finstrel ledger: %w", err)
+		return
 	}
 	a.autoSyncBanks(ctx)
 }
@@ -753,10 +755,17 @@ func (a *App) DeleteBudgetAllocation(id int64) error {
 // WARNING: This is destructive and cannot be undone.
 func (a *App) ClearAllData() error {
 	log.Println("Received ClearAllData call - WARNING: This will delete all data")
-	err := database.ClearAllData()
+	service, err := a.bankService()
+	if err != nil {
+		return fmt.Errorf("could not open bank history: %w", err)
+	}
+	if err = service.ClearArchivedHistory(context.Background()); err != nil {
+		return fmt.Errorf("could not clear disconnected bank history: %w", err)
+	}
+	err = database.ClearAllData()
 	if err != nil {
 		log.Printf("Error clearing all data: %v", err)
-		return fmt.Errorf("failed to clear all data: %w", err)
+		return fmt.Errorf("disconnected bank history was cleared, but the ledger could not be cleared: %w", err)
 	}
 	log.Println("All data cleared successfully")
 	return nil

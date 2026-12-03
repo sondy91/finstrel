@@ -137,6 +137,8 @@ export namespace bankfeed {
 	    description: string;
 	    currency: string;
 	    category: string;
+	    budgetCategoryId?: number;
+	    excludeFromBudget?: boolean;
 	    amount: number;
 	    pending: boolean;
 
@@ -152,6 +154,8 @@ export namespace bankfeed {
 	        this.description = source["description"];
 	        this.currency = source["currency"];
 	        this.category = source["category"];
+	        this.budgetCategoryId = source["budgetCategoryId"];
+	        this.excludeFromBudget = source["excludeFromBudget"];
 	        this.amount = source["amount"];
 	        this.pending = source["pending"];
 	    }
@@ -211,6 +215,7 @@ export namespace bankfeed {
 	    environment: string;
 	    pendingSession: string;
 	    items: Item[];
+	    archivedItems: Item[];
 
 	    static createFrom(source: any = {}) {
 	        return new View(source);
@@ -222,6 +227,7 @@ export namespace bankfeed {
 	        this.environment = source["environment"];
 	        this.pendingSession = source["pendingSession"];
 	        this.items = this.convertValues(source["items"], Item);
+	        this.archivedItems = this.convertValues(source["archivedItems"], Item);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -241,6 +247,64 @@ export namespace bankfeed {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace database {
+
+	export class BankAccountLabel {
+	    itemId: string;
+	    accountId: string;
+	    label: string;
+
+	    static createFrom(source: any = {}) {
+	        return new BankAccountLabel(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.itemId = source["itemId"];
+	        this.accountId = source["accountId"];
+	        this.label = source["label"];
+	    }
+	}
+
+}
+
+export namespace main {
+
+	export class StatementReviewSaved {
+	    id: number;
+	    created: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new StatementReviewSaved(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.created = source["created"];
+	    }
+	}
+	export class StatementReviewSummary {
+	    id: number;
+	    label: string;
+	    from: string;
+	    to: string;
+
+	    static createFrom(source: any = {}) {
+	        return new StatementReviewSummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	    }
 	}
 
 }
@@ -396,6 +460,13 @@ export namespace models {
 	    }
 	}
 	export class BudgetReview {
+	    expectedScheduledIncome: number;
+	    activeIncomeSchedules: number;
+	    spentByCategory: Record<number, number>;
+	    incomeByCategory: Record<number, number>;
+	    uncategorizedCount: number;
+	    unsupportedCurrencyCount: number;
+	    possibleBankOverlap: boolean;
 	    manualCount: number;
 	    manualPending: number;
 	    manualExpenses: number;
@@ -413,6 +484,13 @@ export namespace models {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.expectedScheduledIncome = source["expectedScheduledIncome"];
+	        this.activeIncomeSchedules = source["activeIncomeSchedules"];
+	        this.spentByCategory = source["spentByCategory"];
+	        this.incomeByCategory = source["incomeByCategory"];
+	        this.uncategorizedCount = source["uncategorizedCount"];
+	        this.unsupportedCurrencyCount = source["unsupportedCurrencyCount"];
+	        this.possibleBankOverlap = source["possibleBankOverlap"];
 	        this.manualCount = source["manualCount"];
 	        this.manualPending = source["manualPending"];
 	        this.manualExpenses = source["manualExpenses"];
@@ -475,6 +553,28 @@ export namespace models {
 	        this.sourceId = source["sourceId"];
 	        this.name = source["name"];
 	        this.amount = source["amount"];
+	    }
+	}
+	export class CarryStatus {
+	    sourceId: number;
+	    sourceName: string;
+	    sourceStatus: string;
+	    amounts: Record<number, number>;
+	    changes: Record<number, number>;
+	    reviewError: string;
+
+	    static createFrom(source: any = {}) {
+	        return new CarryStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourceId = source["sourceId"];
+	        this.sourceName = source["sourceName"];
+	        this.sourceStatus = source["sourceStatus"];
+	        this.amounts = source["amounts"];
+	        this.changes = source["changes"];
+	        this.reviewError = source["reviewError"];
 	    }
 	}
 	export class CashFlowSettings {
@@ -673,6 +773,7 @@ export namespace schedule {
 	    anchorDate: string;
 	    secondDay: number;
 	    endDate: string;
+	    color?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Rule(source);
@@ -684,6 +785,7 @@ export namespace schedule {
 	        this.anchorDate = source["anchorDate"];
 	        this.secondDay = source["secondDay"];
 	        this.endDate = source["endDate"];
+	        this.color = source["color"];
 	    }
 	}
 
