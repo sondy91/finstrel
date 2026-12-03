@@ -21,6 +21,13 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { Button } from '@/components/ui/button';
 import BrandMark from '@/components/BrandMark';
 import BankConnectionsPanel from '@/components/BankConnectionsPanel';
+import OnboardingBackdrop from '@/components/OnboardingBackdrop';
+import {
+  MOTION_PRESETS,
+  ONBOARDING_MOTION_KEY,
+  parseOnboardingMotion,
+  type OnboardingMotion,
+} from '@/lib/onboardingMotion';
 import AddAccountForm from '@/components/AddAccountForm';
 import {
   Dialog,
@@ -117,6 +124,22 @@ function WelcomeWizard({
   onPractice,
   savedDraft,
 }: WelcomePageProps & { savedDraft: OnboardingDraft | null }) {
+  const [motion, setMotion] = useState<OnboardingMotion>(() => {
+    try {
+      return parseOnboardingMotion(localStorage.getItem(ONBOARDING_MOTION_KEY));
+    } catch {
+      return parseOnboardingMotion(null);
+    }
+  });
+  const changeMotion = (value: string) => {
+    const next = parseOnboardingMotion(value);
+    setMotion(next);
+    try {
+      localStorage.setItem(ONBOARDING_MOTION_KEY, next);
+    } catch {
+      /* Keep the current selection. */
+    }
+  };
   const [manualAccountOpen, setManualAccountOpen] = useState(false);
   const [manualAccountAdded, setManualAccountAdded] = useState(false);
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
@@ -313,9 +336,9 @@ function WelcomeWizard({
   };
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground">
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_top,_rgba(99,102,241,0.25),_transparent_60%)]" />
-      <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-10">
+    <div className="relative isolate min-h-screen bg-background text-foreground">
+      {motion !== 'off' && <OnboardingBackdrop look={motion} theme={theme} accent={accentColor} />}
+      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-10">
         {/* <header className="flex items-center justify-between">
           <span className="text-lg font-semibold tracking-wide text-muted-foreground">Finstrel</span>
         </header> */}
@@ -483,6 +506,23 @@ function WelcomeWizard({
                           Dark
                         </Button>
                       </div>
+                    </div>
+                    <div className="mx-auto mt-6 max-w-60 space-y-2 text-center">
+                      <Label htmlFor="onboarding-background">Background style</Label>
+                      <Select
+                        id="onboarding-background"
+                        value={motion}
+                        onChange={(e) => changeMotion(e.target.value)}
+                      >
+                        {MOTION_PRESETS.map(({ id, label }) => (
+                          <option key={id} value={id}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        Onboarding only. Respects your system motion preference.
+                      </p>
                     </div>
                   </div>
                 )}
