@@ -11,7 +11,7 @@ export type MotionLook = Exclude<OnboardingMotion, 'off'>;
 export const ONBOARDING_MOTION_KEY = 'finstrel-onboarding-motion';
 
 export function parseOnboardingMotion(value: string | null): OnboardingMotion {
-  return MOTION_PRESETS.find((preset) => preset.id === value)?.id ?? 'gilded-sand';
+  return MOTION_PRESETS.find((preset) => preset.id === value)?.id ?? 'silk-fold';
 }
 
 const speeds: Record<MotionLook, number> = {

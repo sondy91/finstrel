@@ -39,7 +39,7 @@ test('chooses an onboarding backdrop, follows the app theme, and preserves it ac
   const screen = within(container);
   const backdrop = () => container.querySelector('canvas');
   await screen.findByRole('button', { name: 'Get started' });
-  expect(backdrop()).toHaveAttribute('data-onboarding-motion', 'gilded-sand');
+  expect(backdrop()).toHaveAttribute('data-onboarding-motion', 'silk-fold');
   await user.click(screen.getByRole('button', { name: 'Get started' }));
   const style = screen.getByRole('combobox', { name: 'Background style' });
   expect(Array.from((style as HTMLSelectElement).options, (item) => item.text)).toEqual([
