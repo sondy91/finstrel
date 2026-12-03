@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import VellumFoilLines from '@/components/VellumFoilLines';
 
 import { drawOnboardingMotion, motionFilter, type MotionLook } from '@/lib/onboardingMotion';
 
@@ -9,7 +10,11 @@ interface Props {
 }
 
 const FRAME_INTERVAL = 1000 / 30;
-const PIXEL_BUDGET = 2_000_000;
+const PIXEL_BUDGET = 12_000_000;
+
+export function backdropPixelScale(width: number, height: number, deviceScale: number) {
+  return Math.min(deviceScale || 1, 2.5, Math.sqrt(PIXEL_BUDGET / (width * height)));
+}
 
 export default function OnboardingBackdrop({ look, theme, accent }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -39,11 +44,7 @@ export default function OnboardingBackdrop({ look, theme, accent }: Props) {
       height = rect.height;
       context ??= canvas.getContext('2d', { alpha: false });
       if (!context) return;
-      const scale = Math.min(
-        window.devicePixelRatio || 1,
-        1.35,
-        Math.sqrt(PIXEL_BUDGET / (width * height))
-      );
+      const scale = backdropPixelScale(width, height, window.devicePixelRatio);
       const pixelWidth = Math.max(1, Math.round(width * scale));
       const pixelHeight = Math.max(1, Math.round(height * scale));
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
@@ -73,7 +74,7 @@ export default function OnboardingBackdrop({ look, theme, accent }: Props) {
 
     const sync = () => {
       stop();
-      if (context && !document.hidden && !reducedMotion.matches) {
+      if (look !== 'vellum-foil' && context && !document.hidden && !reducedMotion.matches) {
         raf = window.requestAnimationFrame(tick);
       }
     };
@@ -85,26 +86,32 @@ export default function OnboardingBackdrop({ look, theme, accent }: Props) {
     };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
     observer?.observe(canvas);
-    if (!observer) window.addEventListener('resize', onResize);
+    window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', sync);
     reducedMotion.addEventListener('change', sync);
     onResize();
     return () => {
       stop();
       observer?.disconnect();
-      if (!observer) window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', sync);
       reducedMotion.removeEventListener('change', sync);
     };
   }, [look]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      data-onboarding-motion={look}
-      className="pointer-events-none fixed inset-0 z-0 h-full w-full opacity-60 dark:opacity-75"
-      style={{ filter: motionFilter(look, theme, accent) }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        data-onboarding-motion={look}
+        className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+        style={{
+          filter: motionFilter(look, theme, accent),
+          opacity: look === 'ink-marbling' ? (theme === 'dark' ? 0.75 : 0.6) : 1,
+        }}
+      />
+      {look === 'vellum-foil' && <VellumFoilLines theme={theme} />}
+    </>
   );
 }

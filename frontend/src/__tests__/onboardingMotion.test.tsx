@@ -2,6 +2,7 @@ import { cleanup, render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { backdropPixelScale } from '@/components/OnboardingBackdrop';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import {
   drawOnboardingMotion,
@@ -52,6 +53,14 @@ test('chooses an onboarding backdrop, follows the app theme, and preserves it ac
     await user.selectOptions(style, preset);
     expect(backdrop()).toHaveAttribute('data-onboarding-motion', preset);
     expect(window.localStorage.getItem(ONBOARDING_MOTION_KEY)).toBe(preset);
+    if (preset !== 'ink-marbling') expect(backdrop()).toHaveStyle({ opacity: 1 });
+    const foil = container.querySelector('[data-foil-lines]');
+    if (preset === 'vellum-foil') {
+      expect(foil?.querySelectorAll('linearGradient')).toHaveLength(4);
+      expect(foil?.querySelectorAll('path[vector-effect="non-scaling-stroke"]')).toHaveLength(14);
+    } else {
+      expect(foil).not.toBeInTheDocument();
+    }
   }
   await user.selectOptions(style, 'silk-fold');
   await user.click(screen.getByRole('button', { name: 'Select gold accent' }));
@@ -102,9 +111,12 @@ test('renders every preset within a bounded draw budget', () => {
     drawOnboardingMotion(ctx as unknown as CanvasRenderingContext2D, id, 1440, 900, 2.4);
     expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 1440, 900);
     expect(ctx.fillRect.mock.calls.length + ctx.lineTo.mock.calls.length).toBeLessThan(6500);
-    if (id === 'vellum-foil') {
-      expect(ctx.bezierCurveTo).toHaveBeenCalledTimes(6);
-      expect(ctx.createLinearGradient).toHaveBeenCalledTimes(8);
-    }
+    if (id === 'gilded-sand') expect(ctx.fillRect).toHaveBeenCalledTimes(1 + 3000 + 5 * 205);
   }
+});
+
+test('keeps full Retina resolution at normal window sizes and caps oversized displays', () => {
+  expect(backdropPixelScale(1728, 1117, 2)).toBe(2);
+  expect(backdropPixelScale(2048, 1209, 2)).toBe(2);
+  expect(backdropPixelScale(7680, 4320, 2)).toBeLessThan(1);
 });

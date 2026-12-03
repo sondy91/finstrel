@@ -15,10 +15,10 @@ export function parseOnboardingMotion(value: string | null): OnboardingMotion {
 }
 
 const speeds: Record<MotionLook, number> = {
-  'vellum-foil': 1.7,
-  'gilded-sand': 0.7,
+  'vellum-foil': 1,
+  'gilded-sand': 0.25,
   'ink-marbling': 0.75,
-  'silk-fold': 0.8,
+  'silk-fold': 0.65,
 };
 const nativeHues: Record<MotionLook, number> = {
   'vellum-foil': 36,
@@ -85,9 +85,7 @@ export function drawOnboardingMotion(
     case 'gilded-sand': {
       base(c, w, h, '#362519', '#120e0c', 0.58, 0.6);
       {
-        const strength = 0.75,
-          angle = -Math.PI / 5,
-          dTilt = sin(angle) * 0.1;
+        // Background trails at 100%, with the horizontal Dune preset.
         for (let lane = 0; lane < 5; lane++) {
           const h0 = [0.27, 0.43, 0.67, 0.76, 0.52][lane],
             amp = [0.1, 0.085, 0.09, 0.063, 0.14][lane],
@@ -95,7 +93,6 @@ export function drawOnboardingMotion(
           const wave = (x: number) =>
             h *
             (h0 +
-              dTilt * (x - 0.5) +
               amp * sin(x * (5.9 + lane * 0.95) + lane * 1.86 + t * 0.16) +
               0.043 * sin(x * 12.8 + lane * 0.83 - t * 0.13));
           for (let j = 0; j < 205; j++) {
@@ -104,7 +101,7 @@ export function drawOnboardingMotion(
               tail = wrap(u + lane * 0.17 - sign * t * 0.039);
             const pulse = (0.5 + 0.5 * cos(tail * TAU)) ** 8,
               envelope = sin(u * Math.PI) ** 0.7;
-            const op = strength * envelope * (0.16 + 0.62 * pulse) * (0.3 + 0.7 * b);
+            const op = envelope * (0.16 + 0.62 * pulse) * (0.3 + 0.7 * b);
             c.fillStyle = 'rgba(' + (d > 0.79 ? '251,209,145' : '175,130,80') + ',' + op + ')';
             c.fillRect(
               Math.floor(u * w),
@@ -115,21 +112,19 @@ export function drawOnboardingMotion(
           }
         }
       }
-      const angle = -Math.PI / 5,
-        da = cos(angle),
-        db = sin(angle),
-        span = Math.abs(da) * w + Math.abs(db) * h;
-      for (let i = 0; i < 2200; i++) {
+      // Dune, left to right, at the study's full grain density.
+      for (let i = 0; i < 3000; i++) {
         const [j, q, b, d] = dots[i],
           u = (j + t * (0.047 + b * 0.024)) % 1;
-        const sx = (u - 0.5) * span * 1.12;
+        const sx = (u - 0.5) * w * 1.12;
         const sy =
-          (0.24 * sin(u * TAU + t * 0.29) +
-            (q - 0.5) * (0.12 + q * q * 0.23) +
+          (0.14 * sin(u * 5.4 + t * 0.21) -
+            0.085 * cos(u * 8.2) +
+            (q - 0.5) * (0.27 + q * q * 0.23) +
             sin(j * 12 + t * 0.45 + d) * 0.017) *
           m;
-        const x = mid + sx * da - sy * db,
-          y = h * 0.53 + sx * db + sy * da;
+        const x = mid + sx,
+          y = h * 0.53 + sy;
         const glow = (0.13 + b * 0.85) * (0.44 + 0.56 * sin(u * Math.PI)),
           radius = b > 0.96 ? 2.3 : b > 0.68 ? 1.5 : 1;
         c.fillStyle =
@@ -150,7 +145,7 @@ export function drawOnboardingMotion(
         for (let k = 0; k <= 50; k++) {
           const u = k / 50,
             x = u * w,
-            y = (q - 0.26 + 0.28 * sin(u * 2.8 + q * 4 + t * 0.25) + 0.25 * u) * h;
+            y = (q - 0.26 + 0.28 * 0.8 * sin(u * 2.8 + q * 4 + t * 0.25) + 0.25 * u) * h;
           if (k) c.lineTo(x, y);
           else c.moveTo(x, y);
         }
@@ -197,59 +192,6 @@ export function drawOnboardingMotion(
         c.fillStyle =
           'rgba(' + (b > 0.48 ? '242,197,137' : '26,16,12') + ',' + (0.019 + d * 0.13) + ')';
         c.fillRect(u * w, z * h, 0.7 + b, 0.8);
-      }
-      const phases = [0.18, 0.68, 0.4, 0.85, 0.55, 0.29],
-        velocities = [0.108, -0.083, 0.067, -0.094, 0.078, -0.069];
-      for (let j = 0; j < 6; j++) {
-        const a = 0.18 + j * 0.11;
-        c.beginPath();
-        c.moveTo(0, h * (0.9 - a * 0.53));
-        c.bezierCurveTo(
-          w * 0.43,
-          h * (0.95 - a),
-          w * 0.6,
-          h * (0.28 + a * 0.4),
-          w,
-          h * (0.18 + a * 0.61)
-        );
-        c.strokeStyle = j === 2 ? '#c29e656e' : '#ad855242';
-        c.lineWidth = j === 2 ? 1.35 : 0.65;
-        c.stroke();
-        if (j >= 4) continue;
-        const head = wrap(phases[j] + velocities[j] * t);
-        const sign = Math.sign(velocities[j]),
-          width = 0.115 + 0.009 * j;
-        const ramp = (core: string, close: string, far: string) => {
-          const g = c.createLinearGradient(0, 0, w, 0);
-          const marks = [
-            0,
-            1,
-            head - width * (sign > 0 ? 1.9 : 1),
-            head - width * 0.48,
-            head,
-            head + width * 0.48,
-            head + width * (sign > 0 ? 1 : 1.9),
-          ]
-            .filter((u) => u >= 0 && u <= 1)
-            .sort((x, y) => x - y);
-          for (const u of marks) {
-            const delta = u - head,
-              extent = width * (delta * sign < 0 ? 1.9 : 1);
-            const falloff = Math.max(0, 1 - Math.abs(delta) / extent);
-            const alpha = falloff ** 1.52;
-            const color = alpha > 0.62 ? core : alpha > 0.18 ? close : far;
-            g.addColorStop(u, 'rgba(' + color + ',' + alpha + ')');
-          }
-          return g;
-        };
-        c.lineWidth = 5.8;
-        c.strokeStyle = ramp('250,178,74', '246,163,65', '230,142,52');
-        c.globalAlpha = 0.13;
-        c.stroke();
-        c.globalAlpha = 1;
-        c.lineWidth = j === 2 ? 1.75 : 1.25;
-        c.strokeStyle = ramp('255,231,179', '243,189,109', '220,156,82');
-        c.stroke();
       }
       break;
     }
