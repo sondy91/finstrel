@@ -3,8 +3,10 @@ package database
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"finstrel/internal/models"
+	"finstrel/internal/schedule"
 )
 
 // SeedOnboarding creates the starter household atomically, without changing an existing ledger.
@@ -27,7 +29,24 @@ func SeedOnboarding(period models.BudgetPeriod, categories []models.Category, in
 		}
 	}
 	for index := range incomes {
-		result, err := tx.Exec(`INSERT INTO categories(name,type,default_amount) VALUES(?,'Income',0)`, incomes[index].Name)
+		income := incomes[index]
+		planned := 0.0
+		for start := period.StartDate; !start.After(period.EndDate); {
+			end := start.AddDate(5, 0, -1)
+			if end.After(period.EndDate) {
+				end = period.EndDate
+			}
+			dates, err := schedule.Dates(income.Schedule, start.Format(schedule.Layout), end.Format(schedule.Layout))
+			if err != nil {
+				return fmt.Errorf("calculate income for %s: %w", income.Name, err)
+			}
+			planned += float64(len(dates)) * income.Amount
+			start = end.AddDate(0, 0, 1)
+		}
+		if math.IsInf(planned, 0) || math.IsNaN(planned) {
+			return fmt.Errorf("income total is too large")
+		}
+		result, err := tx.Exec(`INSERT INTO categories(name,type,default_amount) VALUES(?,'Income',?)`, income.Name, planned)
 		if err != nil {
 			return fmt.Errorf("create income category for %s: %w", incomes[index].Name, err)
 		}
