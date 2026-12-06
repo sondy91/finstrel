@@ -34,11 +34,24 @@ func GetBudgetDefaultAmountsFromPeriod(periodID int64) (map[int64]float64, error
 }
 
 func SaveBudgetDefaults(amounts map[int64]float64) error {
+	return SaveBudgetDefaultsAndPeriod(amounts, 0)
+}
+
+func SaveBudgetDefaultsAndPeriod(amounts map[int64]float64, periodID int64) error {
 	tx, err := GetDB().Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if periodID != 0 {
+		var status string
+		if err := tx.QueryRow("SELECT status FROM budget_periods WHERE id=?", periodID).Scan(&status); err != nil {
+			return err
+		}
+		if status != "Open" {
+			return fmt.Errorf("select an open budget")
+		}
+	}
 	for id, amount := range amounts {
 		result, err := tx.Exec("UPDATE categories SET default_amount = ? WHERE id = ?", amount, id)
 		if err != nil {
@@ -50,6 +63,18 @@ func SaveBudgetDefaults(amounts map[int64]float64) error {
 		}
 		if count != 1 {
 			return fmt.Errorf("a category was removed; reopen Budget defaults and try again")
+		}
+		if periodID != 0 {
+			var kind string
+			if err := tx.QueryRow("SELECT type FROM categories WHERE id=?", id).Scan(&kind); err != nil {
+				return err
+			}
+			if kind != "Income" {
+				return fmt.Errorf("only income amounts can be applied to the selected budget")
+			}
+			if _, err := tx.Exec(`INSERT INTO budget_allocations(budget_period_id,category_id,allocated_amount) VALUES(?,?,?) ON CONFLICT(budget_period_id,category_id) DO UPDATE SET allocated_amount=excluded.allocated_amount`, periodID, id, amount); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

@@ -63,8 +63,15 @@ export const PopulateBudgetPeriodFromDefaults = call('PopulateBudgetPeriodFromDe
 export const GetBudgetDefaultAmountsFromPeriod = call('GetBudgetDefaultAmountsFromPeriod') as (
   id: number
 ) => Promise<Record<number, number>>;
+export const GetScheduledIncomeForBudget = call('GetScheduledIncomeForBudget') as (
+  id: number
+) => Promise<Record<number, number>>;
 export const SaveBudgetDefaults = call('SaveBudgetDefaults') as (
   amounts: Record<number, number>
+) => Promise<void>;
+export const SaveBudgetDefaultsAndPeriod = call('SaveBudgetDefaultsAndPeriod') as (
+  amounts: Record<number, number>,
+  id: number
 ) => Promise<void>;
 export const CloseAndCreateBudgetPeriod = call('CloseAndCreateBudgetPeriod');
 export const StartNextBudget = call('StartNextBudget');
