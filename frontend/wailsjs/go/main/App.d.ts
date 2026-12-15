@@ -73,6 +73,8 @@ export function GetOnboardingDraft():Promise<string>;
 
 export function GetPlanningCalendar(arg1:string,arg2:string):Promise<Array<models.CalendarEvent>>;
 
+export function GetScheduledIncomeForBudget(arg1:number):Promise<Record<number, number>>;
+
 export function GetStatementReview(arg1:number):Promise<string>;
 
 export function GetTransactions():Promise<Array<models.Transaction>>;
@@ -94,6 +96,8 @@ export function ReconcileBudgetCarry(arg1:number):Promise<void>;
 export function SaveBillSchedule(arg1:models.Bill):Promise<models.Bill>;
 
 export function SaveBudgetDefaults(arg1:Record<number, number>):Promise<void>;
+
+export function SaveBudgetDefaultsAndPeriod(arg1:Record<number, number>,arg2:number):Promise<void>;
 
 export function SaveIncomeSchedule(arg1:models.IncomeSchedule):Promise<models.IncomeSchedule>;
 
@@ -130,3 +134,5 @@ export function UpdateCashFlowSettings(arg1:string,arg2:number):Promise<void>;
 export function UpdateCategory(arg1:number,arg2:string,arg3:string,arg4:any,arg5:number):Promise<models.Category>;
 
 export function UpdateCategoryDefaultAmount(arg1:number,arg2:number):Promise<void>;
+
+export function UpdateManualAccount(arg1:number,arg2:string,arg3:string,arg4:number):Promise<void>;

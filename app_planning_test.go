@@ -50,11 +50,13 @@ func TestOnboardingSetupIsAtomicAndProtectsExistingData(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Pay", cats[1].Name)
 	require.Equal(t, "Income", cats[1].Type)
+	require.Equal(t, 2500.0, cats[1].DefaultAmount)
 	require.Equal(t, cats[1].ID, *incomeRows[0].CategoryID)
 	allocations, err := app.GetBudgetAllocationsByBudgetPeriodID(periods[0].ID)
 	require.NoError(t, err)
 	require.Len(t, allocations, 2)
 	require.Equal(t, 100.0, allocations[0].AllocatedAmount)
+	require.Equal(t, 2500.0, allocations[1].AllocatedAmount)
 }
 
 func TestBudgetReviewCountsIndependentIncomeSchedules(t *testing.T) {

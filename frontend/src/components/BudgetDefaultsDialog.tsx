@@ -12,11 +12,16 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { errorText } from '@/lib/planning';
-import { GetBudgetDefaultAmountsFromPeriod, SaveBudgetDefaults } from '@/wailsAdapter';
+import {
+  GetBudgetDefaultAmountsFromPeriod,
+  GetScheduledIncomeForBudget,
+  SaveBudgetDefaults,
+  SaveBudgetDefaultsAndPeriod,
+} from '@/wailsAdapter';
 
 type Props = {
   categories: { id: number; name: string; type: string; defaultAmount: number }[];
-  period: { id: number; name: string } | null;
+  period: { id: number; name: string; status: string } | null;
   disabled: boolean;
   onSaved: () => void;
 };
@@ -28,6 +33,8 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [applyPeriod, setApplyPeriod] = useState(false);
+  const [scheduledIds, setScheduledIds] = useState<number[]>([]);
 
   const changeOpen = (value: boolean) => {
     if (busy) return;
@@ -35,6 +42,8 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
       setAmounts(Object.fromEntries(categories.map((c) => [c.id, String(c.defaultAmount)])));
       setInitialAmounts(Object.fromEntries(categories.map((c) => [c.id, c.defaultAmount])));
       setNotice('');
+      setApplyPeriod(false);
+      setScheduledIds([]);
       setError('');
     }
     setOpen(value);
@@ -66,6 +75,33 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
     }
   };
 
+  const loadScheduledIncome = async () => {
+    if (!period) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const scheduled = await GetScheduledIncomeForBudget(period.id);
+      setScheduledIds(Object.keys(scheduled).map(Number));
+      setAmounts((current) => {
+        const next = { ...current };
+        for (const [id, value] of Object.entries(scheduled)) {
+          if (Object.prototype.hasOwnProperty.call(current, id)) next[Number(id)] = String(value);
+        }
+        return next;
+      });
+      setNotice(
+        Object.keys(scheduled).length
+          ? `Loaded scheduled income for ${period.name}. Review before saving.`
+          : 'No active income schedules are linked to categories.'
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -75,10 +111,15 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
       for (const [id, value] of Object.entries(amounts)) {
         const amount = Number(value);
         const categoryId = Number(id);
-        if (amount !== initialAmounts[categoryId]) changed[categoryId] = amount;
+        if (
+          amount !== initialAmounts[categoryId] ||
+          (applyPeriod && scheduledIds.includes(categoryId))
+        )
+          changed[categoryId] = amount;
       }
       if (Object.keys(changed).length) {
-        await SaveBudgetDefaults(changed);
+        if (applyPeriod && period) await SaveBudgetDefaultsAndPeriod(changed, period.id);
+        else await SaveBudgetDefaults(changed);
         onSaved();
       }
       setOpen(false);
@@ -116,6 +157,19 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
               >
                 Use selected period’s plan
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={busy}
+                onClick={() => void loadScheduledIncome()}
+              >
+                Use scheduled income
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Calculates linked active paychecks in {period.name}. Existing budgets keep their
+                current amounts.
+              </p>
               <p className="text-xs text-muted-foreground">
                 Copies amounts from {period.name} before rollover. Categories without an allocation
                 keep their draft amount.
@@ -155,6 +209,16 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
               </div>
             ))}
           </div>
+          {period?.status === 'Open' && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={applyPeriod}
+                onChange={(e) => setApplyPeriod(e.target.checked)}
+              />
+              Also replace changed income amounts in {period.name}. Save expense changes separately.
+            </label>
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

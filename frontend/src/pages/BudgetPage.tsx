@@ -415,7 +415,10 @@ const BudgetPage: React.FC<{
             categories={categories}
             period={selectedPeriod}
             disabled={isLoadingCategories || !!categoriesError}
-            onSaved={() => void fetchCategories()}
+            onSaved={() => {
+              void fetchCategories();
+              void fetchAllocationsForSelectedPeriod();
+            }}
           />
           <Dialog open={isCreatePeriodOpen} onOpenChange={setIsCreatePeriodOpen}>
             <DialogTrigger asChild>

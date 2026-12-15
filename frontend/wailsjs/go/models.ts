@@ -682,6 +682,7 @@ export namespace models {
 	    name: string;
 	    amount: number;
 	    active: boolean;
+	    categoryId?: number;
 	    schedule: schedule.Rule;
 
 	    static createFrom(source: any = {}) {
@@ -694,6 +695,7 @@ export namespace models {
 	        this.name = source["name"];
 	        this.amount = source["amount"];
 	        this.active = source["active"];
+	        this.categoryId = source["categoryId"];
 	        this.schedule = this.convertValues(source["schedule"], schedule.Rule);
 	    }
 

@@ -481,6 +481,27 @@ export function createPracticeSession(cached?: BankFeedView, now = new Date()): 
       return next;
     },
     PopulateBudgetPeriodFromDefaults: populate,
+    GetScheduledIncomeForBudget: () => ({}),
+    SaveBudgetDefaultsAndPeriod: (amounts: Record<number, number>, id: number) => {
+      if (period(id).status !== 'Open') throw new Error('Select an open budget.');
+      for (const [key, value] of Object.entries(amounts)) {
+        const category = categories.find((item) => item.id === Number(key));
+        if (!category || category.type !== 'Income')
+          throw new Error('Only income amounts can be applied to the selected budget.');
+        category.defaultAmount = value;
+        const allocation = allocations.find(
+          (item) => item.budgetPeriodId === id && item.categoryId === category.id
+        );
+        if (allocation) allocation.allocatedAmount = value;
+        else
+          allocations.push({
+            id: nextId++,
+            budgetPeriodId: id,
+            categoryId: category.id,
+            allocatedAmount: value,
+          });
+      }
+    },
     GetBudgetDefaultAmountsFromPeriod: (id: number) => {
       const carry = handoffs.find((handoff) => handoff.targetId === id)?.amounts;
       return Object.fromEntries(

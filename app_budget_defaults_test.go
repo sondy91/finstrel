@@ -3,6 +3,7 @@ package main
 import (
 	"finstrel/internal/database"
 	"finstrel/internal/models"
+	"finstrel/internal/schedule"
 	"testing"
 	"time"
 
@@ -89,4 +90,28 @@ func TestNewPeriodCopiesCategoryDefaultsAndPopulatePreservesEdits(t *testing.T) 
 	secondGroceries, err := app.GetBudgetAllocation(secondPeriod.ID, expense.ID)
 	require.NoError(t, err)
 	require.Equal(t, 600.0, secondGroceries.AllocatedAmount)
+}
+
+func TestScheduledIncomeCanUpdateDefaultsAndSelectedBudget(t *testing.T) {
+	defer setupTempDBAppForAccount(t)()
+	app := NewApp()
+	category, err := app.AddCategoryWithDefault("Pay", "Income", nil, 0)
+	require.NoError(t, err)
+	expense, err := app.AddCategoryWithDefault("Food", "Expense", nil, 100)
+	require.NoError(t, err)
+	period, err := app.AddBudgetPeriod("October", "2026-10-01", "2026-10-31", "Open")
+	require.NoError(t, err)
+	_, err = app.SaveIncomeSchedule(models.IncomeSchedule{Name: "Pay", Amount: 500, Active: true, CategoryID: &category.ID, Schedule: schedule.Rule{Cadence: "weekly", AnchorDate: "2026-10-02"}})
+	require.NoError(t, err)
+	amounts, err := app.GetScheduledIncomeForBudget(period.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2500.0, amounts[category.ID])
+	require.Error(t, app.SaveBudgetDefaultsAndPeriod(map[int64]float64{category.ID: 2500, expense.ID: 50}, period.ID))
+	categories, err := app.GetCategories()
+	require.NoError(t, err)
+	require.Equal(t, 0.0, categories[0].DefaultAmount)
+	require.NoError(t, app.SaveBudgetDefaultsAndPeriod(amounts, period.ID))
+	allocation, err := app.GetBudgetAllocation(period.ID, category.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2500.0, allocation.AllocatedAmount)
 }
