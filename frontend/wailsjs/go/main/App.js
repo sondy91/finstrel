@@ -138,6 +138,10 @@ export function GetPlanningCalendar(arg1, arg2) {
   return window['go']['main']['App']['GetPlanningCalendar'](arg1, arg2);
 }
 
+export function GetScheduledIncomeForBudget(arg1) {
+  return window['go']['main']['App']['GetScheduledIncomeForBudget'](arg1);
+}
+
 export function GetStatementReview(arg1) {
   return window['go']['main']['App']['GetStatementReview'](arg1);
 }
@@ -180,6 +184,10 @@ export function SaveBillSchedule(arg1) {
 
 export function SaveBudgetDefaults(arg1) {
   return window['go']['main']['App']['SaveBudgetDefaults'](arg1);
+}
+
+export function SaveBudgetDefaultsAndPeriod(arg1, arg2) {
+  return window['go']['main']['App']['SaveBudgetDefaultsAndPeriod'](arg1, arg2);
 }
 
 export function SaveIncomeSchedule(arg1) {
@@ -252,4 +260,8 @@ export function UpdateCategory(arg1, arg2, arg3, arg4, arg5) {
 
 export function UpdateCategoryDefaultAmount(arg1, arg2) {
   return window['go']['main']['App']['UpdateCategoryDefaultAmount'](arg1, arg2);
+}
+
+export function UpdateManualAccount(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UpdateManualAccount'](arg1, arg2, arg3, arg4);
 }
