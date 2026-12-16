@@ -95,6 +95,31 @@ it('queues only ended open budgets, requiring review before closing without post
   await waitFor(() => expect(UpdateBudgetPeriodStatus).toHaveBeenCalledWith(1, 'Closed'));
   expect(onClosed).toHaveBeenCalledOnce();
 });
+it('distinguishes converted foreign rows from rows without a rate', async () => {
+  vi.mocked(GetBudgetReview).mockResolvedValue({
+    manualCount: 0,
+    manualPending: 0,
+    manualExpenses: 0,
+    spentByCategory: {},
+    uncategorizedCount: 0,
+    unsupportedCurrencyCount: 1,
+    convertedCurrencyCount: 2,
+    plannedExpenses: 0,
+    importedCount: 3,
+    importedPending: 0,
+    importedExpensesUSD: 0,
+    environment: 'sandbox',
+    bankNotice: 'History may be incomplete.',
+    imported: [],
+  });
+  const user = userEvent.setup();
+  render(
+    <BudgetCloseoutPanel periods={[old]} selected={old} onSelect={vi.fn()} onClosed={vi.fn()} />
+  );
+  await user.click(screen.getByRole('button', { name: 'Review Old plan' }));
+  expect(screen.getByText('2 converted to USD')).toBeInTheDocument();
+  expect(screen.getByText('1 non-USD excluded')).toBeInTheDocument();
+});
 it('shows errors rather than presenting unread history as reconciled', async () => {
   vi.mocked(GetBudgetReview).mockRejectedValue(new Error('History unavailable'));
   render(

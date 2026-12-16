@@ -140,6 +140,9 @@ export namespace bankfeed {
 	    budgetCategoryId?: number;
 	    excludeFromBudget?: boolean;
 	    amount: number;
+	    amountUsd?: number;
+	    rate?: number;
+	    rateDate?: string;
 	    pending: boolean;
 
 	    static createFrom(source: any = {}) {
@@ -157,6 +160,9 @@ export namespace bankfeed {
 	        this.budgetCategoryId = source["budgetCategoryId"];
 	        this.excludeFromBudget = source["excludeFromBudget"];
 	        this.amount = source["amount"];
+	        this.amountUsd = source["amountUsd"];
+	        this.rate = source["rate"];
+	        this.rateDate = source["rateDate"];
 	        this.pending = source["pending"];
 	    }
 	}
@@ -442,6 +448,7 @@ export namespace models {
 	    category: string;
 	    currency: string;
 	    amount: number;
+	    amountUsd?: number;
 	    pending: boolean;
 
 	    static createFrom(source: any = {}) {
@@ -456,6 +463,7 @@ export namespace models {
 	        this.category = source["category"];
 	        this.currency = source["currency"];
 	        this.amount = source["amount"];
+	        this.amountUsd = source["amountUsd"];
 	        this.pending = source["pending"];
 	    }
 	}
@@ -466,6 +474,7 @@ export namespace models {
 	    incomeByCategory: Record<number, number>;
 	    uncategorizedCount: number;
 	    unsupportedCurrencyCount: number;
+	    convertedCurrencyCount: number;
 	    possibleBankOverlap: boolean;
 	    manualCount: number;
 	    manualPending: number;
@@ -490,6 +499,7 @@ export namespace models {
 	        this.incomeByCategory = source["incomeByCategory"];
 	        this.uncategorizedCount = source["uncategorizedCount"];
 	        this.unsupportedCurrencyCount = source["unsupportedCurrencyCount"];
+	        this.convertedCurrencyCount = source["convertedCurrencyCount"];
 	        this.possibleBankOverlap = source["possibleBankOverlap"];
 	        this.manualCount = source["manualCount"];
 	        this.manualPending = source["manualPending"];

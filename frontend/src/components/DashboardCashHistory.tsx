@@ -87,7 +87,8 @@ export default function DashboardCashHistory({ onReports }: { onReports?: () => 
             <p className="border-t pt-3 text-xs text-muted-foreground">
               {result.sandbox && 'Connected activity can include Sandbox data. '}
               {result.data.possibleOverlap && 'Transactions from multiple sources may overlap. '}
-              {result.data.excluded > 0 && 'Uncategorized and non-USD bank activity is excluded.'}
+              {result.data.excluded > 0 &&
+                'Uncategorized and unconverted bank activity is excluded.'}
             </p>
           )}
       </div>

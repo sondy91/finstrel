@@ -25,6 +25,7 @@ type Review = {
   spentByCategory: Record<string, number>;
   uncategorizedCount: number;
   unsupportedCurrencyCount: number;
+  convertedCurrencyCount: number;
   possibleBankOverlap: boolean;
   plannedExpenses: number;
   importedCount: number;
@@ -39,6 +40,7 @@ type Review = {
     category: string;
     currency: string;
     amount: number;
+    amountUsd?: number | null;
     pending: boolean;
   }[];
 };
@@ -279,6 +281,11 @@ export default function BudgetCloseoutPanel({
                   {review.uncategorizedCount > 0 && (
                     <span className="rounded bg-amber-500/10 px-2 py-1 text-xs">
                       {review.uncategorizedCount} uncategorized
+                    </span>
+                  )}
+                  {review.convertedCurrencyCount > 0 && (
+                    <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+                      {review.convertedCurrencyCount} converted to USD
                     </span>
                   )}
                   {review.unsupportedCurrencyCount > 0 && (
