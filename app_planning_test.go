@@ -107,6 +107,38 @@ func TestReviewIncludesCategorizedBankTransactions(t *testing.T) {
 	require.Equal(t, 500.0, review.IncomeByCategory[income.ID])
 	require.Equal(t, 1, review.UncategorizedCount)
 }
+
+func TestReviewUsesConvertedForeignAmounts(t *testing.T) {
+	cleanup := setupTempDBAppForAccount(t)
+	defer cleanup()
+	app := NewApp()
+	category, err := app.AddCategoryWithDefault("Food", "Expense", nil, 100)
+	require.NoError(t, err)
+	period, err := app.AddBudgetPeriod("January", "2020-01-01", "2020-01-31", "Open")
+	require.NoError(t, err)
+	converted := -22.0
+	excluded := -5.5
+	review, err := reviewBudget(period.ID, func() (bankfeed.View, error) {
+		return bankfeed.View{Items: []bankfeed.Item{{Transactions: []bankfeed.Transaction{
+			{Date: "2020-01-20", Currency: "EUR", Amount: -20, AmountUSD: &converted, Rate: 1.1, BudgetCategoryID: category.ID},
+			{Date: "2020-01-21", Currency: "EUR", Amount: -10, BudgetCategoryID: category.ID},
+			{Date: "2020-01-22", Currency: "EUR", Amount: -5, AmountUSD: &excluded, Rate: 1.1, BudgetCategoryID: category.ID, ExcludeFromBudget: true},
+		}}}}, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 22.0, review.SpentByCategory[category.ID])
+	require.Equal(t, 1, review.UnsupportedCurrencyCount)
+	require.Equal(t, 1, review.ConvertedCurrencyCount)
+	require.Equal(t, 3, review.ImportedCount)
+	require.Len(t, review.Imported, 3)
+	withConversion := 0
+	for _, row := range review.Imported {
+		if row.AmountUSD != nil {
+			withConversion++
+		}
+	}
+	require.Equal(t, 2, withConversion, "converted rows keep their USD amount for display")
+}
 func TestScheduledWritesRejectInvalidAmountsAndIncomeCategories(t *testing.T) {
 	cleanup := setupTempDBAppForAccount(t)
 	defer cleanup()
