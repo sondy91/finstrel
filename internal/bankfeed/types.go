@@ -47,7 +47,15 @@ type Transaction struct {
 	BudgetCategoryID  int64   `json:"budgetCategoryId,omitempty"`
 	ExcludeFromBudget bool    `json:"excludeFromBudget,omitempty"`
 	Amount            float64 `json:"amount"` // Positive = inflow, matching the existing ledger.
-	Pending           bool    `json:"pending"`
+	// AmountUSD converts Amount with the historical rate for RateDate. Nil
+	// means unconverted: budget totals exclude the row until a rate succeeds.
+	AmountUSD *float64 `json:"amountUsd,omitempty"`
+	// Rate is USD per one unit of Currency, observed on RateDate.
+	Rate float64 `json:"rate,omitempty"`
+	// RateDate is the rate observation date; it may precede the transaction
+	// date across a weekend or holiday.
+	RateDate string `json:"rateDate,omitempty"`
+	Pending  bool   `json:"pending"`
 }
 
 type APR struct {
