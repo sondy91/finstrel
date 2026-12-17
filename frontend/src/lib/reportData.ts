@@ -69,11 +69,17 @@ export function buildReportData(
       for (const tx of item.transactions || []) {
         if (tx.excludeFromBudget || (month && tx.date.slice(0, 7) !== month)) continue;
         const category = categoryById.get(tx.budgetCategoryId ?? 0);
-        if (tx.currency !== 'USD' || !category) {
+        if (!category) {
           excluded++;
           continue;
         }
-        if (add(tx.date, category.id, category.type, tx.amount)) {
+        // Converted foreign rows budget in USD; unconverted rows stay excluded.
+        const amount = tx.currency === 'USD' ? tx.amount : tx.amountUsd;
+        if (amount === null || amount === undefined) {
+          excluded++;
+          continue;
+        }
+        if (add(tx.date, category.id, category.type, amount)) {
           includedBank++;
           if (archived) includedArchived++;
           else includedConnected++;

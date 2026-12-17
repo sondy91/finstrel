@@ -38,3 +38,29 @@ it('orders months chronologically and combines categorized budget activity', () 
   expect(report.categoryData).toEqual([{ name: 'Food', value: 45 }]);
   expect(report.excluded).toBe(2);
 });
+
+it('budgets converted foreign rows at their USD amount', () => {
+  const categories = [{ id: 1, name: 'Food', type: 'Expense' }] as any;
+  const manual: any[] = [];
+  const feeds = {
+    items: [
+      {
+        transactions: [
+          {
+            date: '2026-12-04',
+            budgetCategoryId: 1,
+            currency: 'EUR',
+            amount: -50,
+            amountUsd: -55,
+          },
+          { date: '2026-12-06', budgetCategoryId: 1, currency: 'EUR', amount: -50 },
+        ],
+      },
+    ],
+    archivedItems: [],
+  } as any;
+  const report = buildReportData(manual, categories, feeds);
+  expect(report.monthlyData).toHaveLength(1);
+  expect(report.monthlyData[0].expense).toBe(55);
+  expect(report.excluded).toBe(1);
+});

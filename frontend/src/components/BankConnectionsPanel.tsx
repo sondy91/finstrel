@@ -48,6 +48,10 @@ export interface BankFeedTransaction {
   budgetCategoryId?: number;
   excludeFromBudget?: boolean;
   amount: number;
+  // USD conversion of amount; absent means unconverted and excluded from totals.
+  amountUsd?: number | null;
+  rate?: number;
+  rateDate?: string;
   pending: boolean;
 }
 export interface BankFeedLiability {

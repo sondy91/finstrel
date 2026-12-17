@@ -40,6 +40,7 @@ type BudgetReview struct {
 	IncomeByCategory         map[int64]float64   `json:"incomeByCategory"`
 	UncategorizedCount       int                 `json:"uncategorizedCount"`
 	UnsupportedCurrencyCount int                 `json:"unsupportedCurrencyCount"`
+	ConvertedCurrencyCount   int                 `json:"convertedCurrencyCount"`
 	PossibleBankOverlap      bool                `json:"possibleBankOverlap"`
 	ManualCount              int                 `json:"manualCount"`
 	ManualPending            int                 `json:"manualPending"`
@@ -53,11 +54,12 @@ type BudgetReview struct {
 	Imported                 []ReviewTransaction `json:"imported"`
 }
 type ReviewTransaction struct {
-	Date        string  `json:"date"`
-	Institution string  `json:"institution"`
-	Description string  `json:"description"`
-	Category    string  `json:"category"`
-	Currency    string  `json:"currency"`
-	Amount      float64 `json:"amount"`
-	Pending     bool    `json:"pending"`
+	Date        string   `json:"date"`
+	Institution string   `json:"institution"`
+	Description string   `json:"description"`
+	Category    string   `json:"category"`
+	Currency    string   `json:"currency"`
+	Amount      float64  `json:"amount"`
+	AmountUSD   *float64 `json:"amountUsd,omitempty"`
+	Pending     bool     `json:"pending"`
 }

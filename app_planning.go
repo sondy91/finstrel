@@ -161,6 +161,19 @@ func (a *App) GetBudgetReview(periodID int64) (models.BudgetReview, error) {
 	return reviewBudget(periodID, readFeeds)
 }
 
+// bankBudgetAmount returns the USD amount used by budget math for a bank row.
+// USD rows use their amount; converted foreign rows use AmountUSD. Rows
+// without a usable amount, such as unconverted foreign rows, report false.
+func bankBudgetAmount(tx bankfeed.Transaction) (float64, bool) {
+	if tx.Currency == "USD" {
+		return tx.Amount, true
+	}
+	if tx.AmountUSD != nil {
+		return *tx.AmountUSD, true
+	}
+	return 0, false
+}
+
 func reviewBudget(periodID int64, readFeeds func() (bankfeed.View, error)) (models.BudgetReview, error) {
 	result := models.BudgetReview{Imported: []models.ReviewTransaction{}, SpentByCategory: map[int64]float64{}, IncomeByCategory: map[int64]float64{}}
 	periods, err := database.GetBudgetPeriods()
@@ -250,18 +263,24 @@ func reviewBudget(periodID int64, readFeeds func() (bankfeed.View, error)) (mode
 				continue
 			}
 			result.ImportedCount++
-			if tx.Currency != "USD" && !tx.ExcludeFromBudget {
+			amount, convertible := bankBudgetAmount(tx)
+			if !convertible && !tx.ExcludeFromBudget {
 				result.UnsupportedCurrencyCount++
+			}
+			if tx.AmountUSD != nil && !tx.ExcludeFromBudget {
+				result.ConvertedCurrencyCount++
 			}
 			found := false
 			for _, category := range categories {
 				if category.ID == tx.BudgetCategoryID {
 					found = true
-					if category.Type == "Expense" && tx.Currency == "USD" && !tx.ExcludeFromBudget {
-						result.SpentByCategory[category.ID] -= tx.Amount
-					}
-					if category.Type == "Income" && tx.Currency == "USD" && !tx.ExcludeFromBudget {
-						result.IncomeByCategory[category.ID] += tx.Amount
+					if convertible && !tx.ExcludeFromBudget {
+						if category.Type == "Expense" {
+							result.SpentByCategory[category.ID] -= amount
+						}
+						if category.Type == "Income" {
+							result.IncomeByCategory[category.ID] += amount
+						}
 					}
 					break
 				}
@@ -272,10 +291,10 @@ func reviewBudget(periodID int64, readFeeds func() (bankfeed.View, error)) (mode
 			if tx.Pending {
 				result.ImportedPending++
 			}
-			if tx.Amount < 0 && tx.Currency == "USD" {
-				result.ImportedExpensesUSD -= tx.Amount
+			if amount < 0 && convertible {
+				result.ImportedExpensesUSD -= amount
 			}
-			result.Imported = append(result.Imported, models.ReviewTransaction{Date: tx.Date, Institution: item.Institution, Description: tx.Description, Category: tx.Category, Currency: tx.Currency, Amount: tx.Amount, Pending: tx.Pending})
+			result.Imported = append(result.Imported, models.ReviewTransaction{Date: tx.Date, Institution: item.Institution, Description: tx.Description, Category: tx.Category, Currency: tx.Currency, Amount: tx.Amount, AmountUSD: tx.AmountUSD, Pending: tx.Pending})
 		}
 	}
 	sort.SliceStable(result.Imported, func(i, j int) bool { return result.Imported[i].Date > result.Imported[j].Date })

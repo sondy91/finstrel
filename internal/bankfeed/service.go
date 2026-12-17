@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"finstrel/internal/exchange"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +26,46 @@ type Service struct {
 	vault       *vault
 	environment string
 	openURL     func(string) error
+	fx          usdRateProvider
+}
+
+// usdRateProvider fetches historical exchange rates without receiving
+// financial amounts. exchange.Client implements it; tests inject a fake.
+type usdRateProvider interface {
+	HistoricalUSD(ctx context.Context, base, date string) (exchange.Rate, error)
+}
+
+// usdRates caches rate lookups for one import pass. Misses are cached too:
+// an unavailable currency/date is not retried until the next pass, so an
+// exchange outage cannot stall a sync with one timeout per transaction.
+type usdRates struct {
+	provider usdRateProvider
+	rates    map[string]exchange.Rate
+	missed   map[string]bool
+}
+
+func newUSDRates(provider usdRateProvider) usdRates {
+	return usdRates{provider: provider, rates: map[string]exchange.Rate{}, missed: map[string]bool{}}
+}
+
+func (c usdRates) usd(ctx context.Context, currency, date string) (exchange.Rate, bool) {
+	if c.provider == nil {
+		return exchange.Rate{}, false
+	}
+	key := currency + "|" + date
+	if rate, ok := c.rates[key]; ok {
+		return rate, true
+	}
+	if c.missed[key] {
+		return exchange.Rate{}, false
+	}
+	rate, err := c.provider.HistoricalUSD(ctx, currency, date)
+	if err != nil {
+		c.missed[key] = true
+		return exchange.Rate{}, false
+	}
+	c.rates[key] = rate
+	return rate, true
 }
 
 // New loads backend-only environment settings without replacing process env.
@@ -53,7 +95,7 @@ func New(openURL func(string) error) (*Service, error) {
 	if environment != "sandbox" && environment != "production" {
 		return nil, errors.New("PLAID_ENV must be sandbox or production.")
 	}
-	s := &Service{environment: environment, openURL: openURL, vault: newVault(filepath.Join(dir, "finstrel", "plaid", environment), environment, systemCredentials{})}
+	s := &Service{environment: environment, openURL: openURL, vault: newVault(filepath.Join(dir, "finstrel", "plaid", environment), environment, systemCredentials{}), fx: exchange.Client{}}
 	clientID, secret := os.Getenv("PLAID_CLIENT_ID"), os.Getenv("PLAID_SECRET")
 	if clientID != "" && secret != "" {
 		s.provider = newProvider(clientID, secret, environment)
@@ -798,6 +840,7 @@ func remapAccounts(r *record, accounts []*plaid.AccountBase) {
 func (s *Service) syncTransactions(ctx context.Context, token string, r *record) error {
 	// Restart the ENTIRE pagination from the previously committed cursor on
 	// mutation. Keep all pages in memory until has_more=false (TXN-002).
+	rates := newUSDRates(s.fx)
 	for restart := 0; restart < 3; restart++ {
 		cursor := r.Cursor
 		added, modified := []*plaid.Transaction{}, []*plaid.Transaction{}
@@ -852,6 +895,7 @@ func (s *Service) syncTransactions(ctx context.Context, token string, r *record)
 		for _, t := range r.Item.Transactions {
 			transactions[t.ID] = t
 		}
+		touched := map[string]bool{}
 		for _, t := range append(added, modified...) {
 			if t != nil {
 				normalized := normalizeTransaction(t)
@@ -861,6 +905,8 @@ func (s *Service) syncTransactions(ctx context.Context, token string, r *record)
 				}
 				normalized.BudgetCategoryID = previous.BudgetCategoryID
 				normalized.ExcludeFromBudget = previous.ExcludeFromBudget
+				applyUSDConversion(ctx, t, &normalized, rates)
+				touched[t.TransactionID] = true
 				transactions[t.TransactionID] = normalized
 			}
 		}
@@ -869,6 +915,18 @@ func (s *Service) syncTransactions(ctx context.Context, token string, r *record)
 		}
 		for id := range pendingRemoval {
 			delete(transactions, id)
+		}
+		// Rows stored before conversion existed, or whose rate was unavailable
+		// during an earlier import, are converted here when possible. Rows this
+		// pass already attempted are skipped. Backfills use the posted date;
+		// the authorization date is not stored.
+		for id, row := range transactions {
+			if touched[id] || row.Currency == "" || row.Currency == "USD" || row.AmountUSD != nil {
+				continue
+			}
+			if convertUSD(ctx, row.Currency, row.Amount, row.Date, &row, rates) {
+				transactions[id] = row
+			}
 		}
 		r.Item.Transactions = []Transaction{}
 		for _, t := range transactions {
@@ -893,6 +951,37 @@ func normalizeTransaction(t *plaid.Transaction) Transaction {
 		category = t.PersonalFinanceCategory.Detailed
 	}
 	return Transaction{ID: t.TransactionID, AccountID: t.AccountID, Date: t.Date.Format("2006-01-02"), Description: text(t.MerchantName, text(t.OriginalDescription, t.Name)), Currency: currency(t.IsoCurrencyCode, t.UnofficialCurrencyCode), Category: category, Amount: -t.Amount, Pending: t.Pending}
+}
+
+// applyUSDConversion converts a foreign-currency transaction with the
+// historical rate for its transaction date, preferring the authorization
+// date. A missing or failed rate leaves the row unconverted: budget totals
+// exclude it until a later import obtains a rate.
+func applyUSDConversion(ctx context.Context, t *plaid.Transaction, row *Transaction, rates usdRates) {
+	if row.Currency == "" || row.Currency == "USD" {
+		return
+	}
+	rateDate := row.Date
+	if t.AuthorizedDate != nil {
+		rateDate = t.AuthorizedDate.Format("2006-01-02")
+	}
+	convertUSD(ctx, row.Currency, row.Amount, rateDate, row, rates)
+}
+
+// convertUSD writes the USD conversion of amount onto row using the
+// historical rate for currency and rateDate. It reports success; failures
+// leave the row unconverted.
+func convertUSD(ctx context.Context, currency string, amount float64, rateDate string, row *Transaction, rates usdRates) bool {
+	rate, ok := rates.usd(ctx, currency, rateDate)
+	if !ok {
+		return false
+	}
+	converted := amount * rate.Rate
+	if math.IsNaN(converted) || math.IsInf(converted, 0) {
+		return false
+	}
+	row.AmountUSD, row.Rate, row.RateDate = &converted, rate.Rate, rate.Date
+	return true
 }
 
 func normalizeHoldings(result *plaid.InvestmentsHoldingsGetResponse) []Holding {

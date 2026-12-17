@@ -65,7 +65,7 @@ func (s *Service) OpenSharedHousehold(householdDir string, passphrase []byte) (*
 	if err != nil {
 		return nil, err
 	}
-	return &Service{provider: s.provider, vault: v, environment: s.environment, openURL: s.openURL}, nil
+	return &Service{provider: s.provider, vault: v, environment: s.environment, openURL: s.openURL, fx: s.fx}, nil
 }
 
 // stageSharedVault creates an inactive copy in a new directory at its final

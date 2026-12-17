@@ -148,7 +148,7 @@ function CashFlowReport() {
                 {sandbox && <p>Connected activity can include Sandbox data.</p>}
                 {all.excluded > 0 && (
                   <p>
-                    {all.excluded} uncategorized or non-USD bank{' '}
+                    {all.excluded} uncategorized or unconverted bank{' '}
                     {all.excluded === 1 ? 'transaction is' : 'transactions are'} excluded across
                     recorded history.
                   </p>
