@@ -1,5 +1,6 @@
 import type { BankFeedView } from '@/components/BankConnectionsPanel';
 import { dateKey } from './planning';
+import type { CategoryGroup } from './budgetFunding';
 
 type Period = { id: number; name: string; startDate: string; endDate: string; status: string };
 type Category = {
@@ -379,7 +380,67 @@ export function createPracticeSession(cached?: BankFeedView, now = new Date()): 
       );
     return { start, end: dateKey(end) };
   };
+  let categoryGroups: CategoryGroup[] = [];
+  let fundingRoundUp = false;
   const actions: Record<string, (...args: any[]) => unknown> = {
+    AddBudgetEnvelope: (periodId: number, categoryId: number, extra: number) =>
+      actions.AddBudgetAllocation(periodId, categoryId, extra),
+    GetCategoryGroups: () => categoryGroups,
+    SaveCategoryInGroup: (id: number, name: string, groupId: number | null) => {
+      const group = categoryGroups.find((entry) => entry.id === groupId);
+      const current = categories.find((entry) => entry.id === id);
+      if (!name.trim()) throw new Error('Enter a category name.');
+      if (categories.some((entry) => entry.id !== id && entry.name === name.trim()))
+        throw new Error('A category with that name already exists.');
+      if ((!id && !group) || (groupId && !group)) throw new Error('Choose an existing group.');
+      if (id && !current) throw new Error('Category no longer exists.');
+      if (current && group && current.type !== group.type)
+        throw new Error('Choose a group with the same income or expense type.');
+      const category = current ?? {
+        id: nextId++,
+        name: '',
+        type: group!.type,
+        defaultAmount: 0,
+        parentCategoryId: null,
+      };
+      category.name = name.trim();
+      category.parentCategoryId = null;
+      if (!current) categories.push(category);
+      categoryGroups = categoryGroups.map((entry) => ({
+        ...entry,
+        categoryIds: [
+          ...entry.categoryIds.filter((categoryId) => categoryId !== category.id),
+          ...(entry.id === groupId ? [category.id] : []),
+        ],
+      }));
+      return category;
+    },
+    SaveCategoryGroup: (group: CategoryGroup) => {
+      const saved = { ...group, id: group.id || nextId++ };
+      categoryGroups = categoryGroups
+        .filter((entry) => entry.id !== saved.id)
+        .map((entry) => ({
+          ...entry,
+          categoryIds: entry.categoryIds.filter((id) => !saved.categoryIds.includes(id)),
+        }));
+      categoryGroups.push(saved);
+      return saved;
+    },
+    DeleteCategoryGroup: (id: number) => {
+      categoryGroups = categoryGroups.filter((group) => group.id !== id);
+    },
+    GetBudgetRecurringFunding: () => [],
+    GetRecurringFundingPlan: () => [],
+    ApplyRecurringFunding: () => undefined,
+    GetBudgetFundingRoundUp: () => fundingRoundUp,
+    SetBudgetFundingRoundUp: (round: boolean) => {
+      fundingRoundUp = round;
+    },
+    SaveBudgetTemplate: (amounts: Record<number, number>, periodId: number, round: boolean) => {
+      if (periodId) actions.SaveBudgetDefaultsAndPeriod(amounts, periodId);
+      else actions.SaveBudgetDefaults(amounts);
+      fundingRoundUp = round;
+    },
     GetBudgetPeriods: () => periods,
     GetCategories: () => categories,
     GetAccounts: () => [

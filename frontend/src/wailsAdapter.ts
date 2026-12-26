@@ -1,4 +1,5 @@
 import { getPracticeSession } from './lib/practice';
+import type { CategoryGroup, RecurringFunding } from './lib/budgetFunding';
 // A thin adapter over Wails-generated functions that also falls back to window.go.main.App
 // This stabilizes imports in tests and in environments where the generated module may not be ready.
 
@@ -39,6 +40,35 @@ export const ListStatementReviews = call('ListStatementReviews') as () => Promis
 >;
 export const GetStatementReview = call('GetStatementReview') as (id: number) => Promise<string>;
 export const GetCategories = call('GetCategories');
+export const GetCategoryGroups = call('GetCategoryGroups') as () => Promise<CategoryGroup[]>;
+export const SaveCategoryInGroup = call('SaveCategoryInGroup') as (
+  id: number,
+  name: string,
+  groupId: number | null
+) => Promise<import('../wailsjs/go/models').models.Category>;
+export const SaveCategoryGroup = call('SaveCategoryGroup') as (
+  group: CategoryGroup
+) => Promise<CategoryGroup>;
+export const DeleteCategoryGroup = call('DeleteCategoryGroup') as (id: number) => Promise<void>;
+export const GetBudgetFundingRoundUp = call('GetBudgetFundingRoundUp') as () => Promise<boolean>;
+export const SetBudgetFundingRoundUp = call('SetBudgetFundingRoundUp') as (
+  round: boolean
+) => Promise<void>;
+export const GetRecurringFundingPlan = call('GetRecurringFundingPlan') as (
+  from: string,
+  to: string
+) => Promise<RecurringFunding[]>;
+export const GetBudgetRecurringFunding = call('GetBudgetRecurringFunding') as (
+  periodId: number
+) => Promise<RecurringFunding[]>;
+export const ApplyRecurringFunding = call('ApplyRecurringFunding') as (
+  periodId: number
+) => Promise<void>;
+export const SaveBudgetTemplate = call('SaveBudgetTemplate') as (
+  amounts: Record<number, number>,
+  periodId: number,
+  roundUp: boolean
+) => Promise<void>;
 export const AddCategory = call('AddCategory');
 export const AddCategoryWithDefault = call('AddCategoryWithDefault');
 export const DeleteCategory = call('DeleteCategory');
@@ -80,6 +110,7 @@ export const ReconcileBudgetCarry = call('ReconcileBudgetCarry');
 
 export const GetBudgetAllocationsByBudgetPeriodID = call('GetBudgetAllocationsByBudgetPeriodID');
 export const AddBudgetAllocation = call('AddBudgetAllocation');
+export const AddBudgetEnvelope = call('AddBudgetEnvelope');
 export const UpdateBudgetAllocation = call('UpdateBudgetAllocation');
 export const DeleteBudgetAllocation = call('DeleteBudgetAllocation');
 

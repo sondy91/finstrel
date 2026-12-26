@@ -1,5 +1,5 @@
 import { Settings2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,17 +11,21 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { fundingAmount, fundingPreviewRange, type RecurringFunding } from '@/lib/budgetFunding';
+import { formatMoney } from '@/lib/utils';
 import { errorText } from '@/lib/planning';
 import {
   GetBudgetDefaultAmountsFromPeriod,
   GetScheduledIncomeForBudget,
-  SaveBudgetDefaults,
-  SaveBudgetDefaultsAndPeriod,
+  GetRecurringFundingPlan,
+  GetBudgetFundingRoundUp,
+  SaveBudgetTemplate,
 } from '@/wailsAdapter';
 
 type Props = {
   categories: { id: number; name: string; type: string; defaultAmount: number }[];
-  period: { id: number; name: string; status: string } | null;
+  period: { id: number; name: string; status: string; startDate?: string; endDate?: string } | null;
   disabled: boolean;
   onSaved: () => void;
 };
@@ -35,6 +39,60 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
   const [notice, setNotice] = useState('');
   const [applyPeriod, setApplyPeriod] = useState(false);
   const [scheduledIds, setScheduledIds] = useState<number[]>([]);
+  const [roundUp, setRoundUp] = useState(false);
+  const [preview, setPreview] = useState('monthly');
+  const [funding, setFunding] = useState<RecurringFunding[]>([]);
+  const [loadingFunding, setLoadingFunding] = useState(false);
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [fundingReady, setFundingReady] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoadingSettings(true);
+    setSettingsReady(false);
+    GetBudgetFundingRoundUp()
+      .then((round) => {
+        if (active) {
+          setRoundUp(round);
+          setSettingsReady(true);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      })
+      .finally(() => {
+        if (active) setLoadingSettings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoadingFunding(true);
+    setFundingReady(false);
+    const range = fundingPreviewRange(preview);
+    GetRecurringFundingPlan(range.from, range.to)
+      .then((plan) => {
+        if (active) {
+          setFunding(plan || []);
+          setFundingReady(true);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      })
+      .finally(() => {
+        if (active) setLoadingFunding(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, preview]);
 
   const changeOpen = (value: boolean) => {
     if (busy) return;
@@ -45,6 +103,7 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
       setApplyPeriod(false);
       setScheduledIds([]);
       setError('');
+      setPreview('monthly');
     }
     setOpen(value);
   };
@@ -117,11 +176,8 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
         )
           changed[categoryId] = amount;
       }
-      if (Object.keys(changed).length) {
-        if (applyPeriod && period) await SaveBudgetDefaultsAndPeriod(changed, period.id);
-        else await SaveBudgetDefaults(changed);
-        onSaved();
-      }
+      await SaveBudgetTemplate(changed, applyPeriod && period ? period.id : 0, roundUp);
+      onSaved();
       setOpen(false);
     } catch (e) {
       setError(errorText(e));
@@ -141,11 +197,44 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
         <DialogHeader>
           <DialogTitle>Budget defaults</DialogTitle>
           <DialogDescription>
-            New budget periods start with these amounts. Saving here leaves existing periods as they
-            are.
+            Recurring bills fund envelopes automatically. Set extra spending here; it is added to
+            each bill’s reserve when a new budget starts. Existing budgets keep their amounts.
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
+          <div className="space-y-3 rounded-xl bg-muted/50 p-4">
+            <div className="space-y-2">
+              <Label htmlFor="funding-preview">Preview budget frequency</Label>
+              <Select
+                id="funding-preview"
+                value={preview}
+                onChange={(e) => setPreview(e.target.value)}
+              >
+                <option value="monthly">Monthly</option>
+                <option value="semimonthly">Twice a month</option>
+                <option value="biweekly">Every 2 weeks</option>
+                <option value="weekly">Weekly</option>
+                <option value="yearly">Yearly</option>
+              </Select>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={roundUp}
+                onChange={(e) => setRoundUp(e.target.checked)}
+              />
+              Round each bill’s reserve up to a whole dollar
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Annual bills are spread across budgets. Finite plans and one-time payments use
+              payments due in the preview dates. Extra spending stays per budget.
+            </p>
+            {loadingFunding && (
+              <p role="status" className="text-sm">
+                Calculating recurring reserves…
+              </p>
+            )}
+          </div>
           {period && categories.length > 0 && (
             <div className="space-y-2">
               <Button
@@ -171,8 +260,7 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
                 current amounts.
               </p>
               <p className="text-xs text-muted-foreground">
-                Copies amounts from {period.name} before rollover. Categories without an allocation
-                keep their draft amount.
+                Copies extra spending from {period.name}, excluding rollover and recurring reserves.
               </p>
               {notice && (
                 <p role="status" className="text-sm">
@@ -186,26 +274,62 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
           )}
           <div className="divide-y rounded-lg border">
             {categories.map((category) => (
-              <div key={category.id} className="flex items-center justify-between gap-3 p-3">
-                <Label htmlFor={`budget-default-${category.id}`} className="min-w-0 break-words">
-                  {category.name}
-                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                    {category.type}
-                  </span>
-                </Label>
-                <Input
-                  className="w-28 shrink-0 text-right tabular-nums"
-                  id={`budget-default-${category.id}`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  disabled={busy}
-                  value={amounts[category.id] ?? ''}
-                  onChange={(event) =>
-                    setAmounts({ ...amounts, [category.id]: event.target.value })
-                  }
-                />
+              <div key={category.id} className="space-y-3 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor={`budget-default-${category.id}`} className="min-w-0 break-words">
+                    {category.name}
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                      {category.type === 'Expense'
+                        ? 'Extra spending per budget'
+                        : 'Planned income per budget'}
+                    </span>
+                  </Label>
+                  <Input
+                    className="w-28 shrink-0 text-right tabular-nums"
+                    id={`budget-default-${category.id}`}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    disabled={busy}
+                    value={amounts[category.id] ?? ''}
+                    onChange={(event) =>
+                      setAmounts({ ...amounts, [category.id]: event.target.value })
+                    }
+                  />
+                </div>
+                {funding
+                  .filter((line) => line.categoryId === category.id)
+                  .map((line) => (
+                    <div
+                      key={line.billId}
+                      className="flex justify-between gap-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm"
+                    >
+                      <div>
+                        <p className="font-medium">{line.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          ${formatMoney(line.paymentAmount)} · {line.cadence} · recurring reserve
+                        </p>
+                      </div>
+                      <span className="font-semibold tabular-nums">
+                        ${formatMoney(fundingAmount(line, roundUp))}
+                      </span>
+                    </div>
+                  ))}
+                {category.type === 'Expense' && (
+                  <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+                    <span>Total envelope / budget</span>
+                    <span className="tabular-nums">
+                      $
+                      {formatMoney(
+                        Number(amounts[category.id] || 0) +
+                          funding
+                            .filter((line) => line.categoryId === category.id)
+                            .reduce((sum, line) => sum + fundingAmount(line, roundUp), 0)
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -233,7 +357,17 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !categories.length}>
+            <Button
+              type="submit"
+              disabled={
+                busy ||
+                loadingFunding ||
+                loadingSettings ||
+                !fundingReady ||
+                !settingsReady ||
+                !categories.length
+              }
+            >
               Save defaults
             </Button>
           </div>

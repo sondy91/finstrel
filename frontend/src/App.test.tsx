@@ -5,19 +5,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import * as Onboarding from './lib/onboarding';
 import { seedInitialBudget } from './lib/seedBudget';
-import { GetAccounts, GetBudgetPeriods, GetHouseholdStatus, UnlockHousehold } from './wailsAdapter';
+import {
+  GetAccounts,
+  GetBudgetPeriods,
+  GetHouseholdStatus,
+  UnlockHousehold,
+  GetCategories,
+  GetIncomeSchedules,
+} from './wailsAdapter';
 
 vi.mock('./wailsAdapter', () => ({
   GetAccounts: vi.fn(),
   GetBudgetPeriods: vi.fn(),
   GetHouseholdStatus: vi.fn(),
   UnlockHousehold: vi.fn(),
+  GetCategories: vi.fn(),
+  GetIncomeSchedules: vi.fn(),
 }));
 vi.mock('./lib/onboarding', () => ({
   getOnboardingData: vi.fn(),
   hasCompletedOnboarding: vi.fn(),
   hasSeededBudget: vi.fn(),
   markBudgetSeeded: vi.fn(),
+  clearBudgetSeeded: vi.fn(),
   saveOnboardingData: vi.fn(),
 }));
 vi.mock('./lib/seedBudget', () => ({ seedInitialBudget: vi.fn() }));
@@ -60,6 +70,11 @@ beforeEach(() => {
   vi.mocked(GetAccounts).mockResolvedValue([]);
   vi.mocked(GetHouseholdStatus).mockResolvedValue('ready');
   vi.mocked(GetBudgetPeriods).mockResolvedValue([]);
+  vi.mocked(GetCategories).mockResolvedValue([]);
+  vi.mocked(GetIncomeSchedules).mockResolvedValue([]);
+  vi.mocked(Onboarding.clearBudgetSeeded).mockImplementation(() => {
+    seeded = false;
+  });
   vi.mocked(seedInitialBudget).mockResolvedValue(undefined);
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
@@ -70,6 +85,26 @@ afterEach(() => {
 });
 
 describe('App startup with an existing local ledger', () => {
+  it('resumes incomplete starter creation after onboarding already created manual accounts', async () => {
+    vi.mocked(Onboarding.hasCompletedOnboarding).mockReturnValue(true);
+    Onboarding.markBudgetSeeded();
+    vi.mocked(Onboarding.markBudgetSeeded).mockClear();
+    vi.mocked(GetAccounts).mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    render(<App />);
+    await waitFor(() => expect(seedInitialBudget).toHaveBeenCalledWith(onboardingData));
+    expect(Onboarding.clearBudgetSeeded).toHaveBeenCalledOnce();
+    await waitFor(() => expect(Onboarding.markBudgetSeeded).toHaveBeenCalledOnce());
+  });
+
+  it('does not resume starter creation over existing categories', async () => {
+    vi.mocked(Onboarding.hasCompletedOnboarding).mockReturnValue(true);
+    vi.mocked(GetAccounts).mockResolvedValue([{ id: 1 }]);
+    vi.mocked(GetCategories).mockResolvedValue([{ id: 1, name: 'Existing category' }]);
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Existing dashboard' });
+    expect(seedInitialBudget).not.toHaveBeenCalled();
+    expect(Onboarding.clearBudgetSeeded).not.toHaveBeenCalled();
+  });
   it('holds ledger access until the shared household is unlocked', async () => {
     vi.mocked(GetHouseholdStatus).mockResolvedValue('locked');
     vi.mocked(UnlockHousehold)
@@ -109,6 +144,7 @@ describe('App startup with an existing local ledger', () => {
 
   it('checks the ledger before seeding when only the onboarding-complete flag survived', async () => {
     vi.mocked(Onboarding.hasCompletedOnboarding).mockReturnValue(true);
+    vi.mocked(Onboarding.getOnboardingData).mockReturnValue(null);
     let resolvePeriods!: (value: unknown[]) => void;
     vi.mocked(GetAccounts).mockResolvedValue([{ id: 1 }]);
     vi.mocked(GetBudgetPeriods).mockImplementation(
@@ -186,6 +222,7 @@ describe('App startup with an existing local ledger', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'starter budget and paycheck schedules could not be created'
     );
+    expect(screen.getByRole('alert')).toHaveTextContent('database unavailable');
     expect(Onboarding.markBudgetSeeded).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(seedInitialBudget).toHaveBeenCalledTimes(2));

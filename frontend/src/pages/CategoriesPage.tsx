@@ -1,14 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  CornerDownRight,
-  Folder,
-  Pencil,
-  Plus,
-  Tag,
-  Trash2,
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Folder, Pencil, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,64 +19,25 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { errorText } from '@/lib/planning';
-import { cn, formatMoney } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { models } from '../../wailsjs/go/models';
 import AddCategoryForm from '../components/AddCategoryForm';
-import { DeleteCategory, GetCategories } from '../wailsAdapter';
+import CategoryGroupForm from '@/components/CategoryGroupForm';
+import type { CategoryGroup } from '@/lib/budgetFunding';
+import {
+  DeleteCategory,
+  GetCategories,
+  GetCategoryGroups,
+  DeleteCategoryGroup,
+} from '../wailsAdapter';
 
 type Category = models.Category;
-type CategoryType = 'Income' | 'Expense';
-type Editor = { category: Category } | { type: CategoryType; parent?: Category };
-type Row = { category: Category; depth: number; parentName?: string };
+type Editor = { category: Category } | { group: CategoryGroup };
 
 const sections = [
   { type: 'Income', title: 'Income', Icon: ArrowDownLeft },
   { type: 'Expense', title: 'Expenses', Icon: ArrowUpRight },
 ] as const;
-
-function categoryBranches(categories: Category[], type: CategoryType): Row[][] {
-  const byId = new Map(categories.map((category) => [category.id, category]));
-  const matching = categories
-    .filter((category) => category.type === type)
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
-  const children = new Map<number, Category[]>();
-  const roots: Category[] = [];
-  for (const category of matching) {
-    const parent = byId.get(category.parentCategoryId ?? 0);
-    if (parent?.type === type && parent.id !== category.id) {
-      const siblings = children.get(parent.id) ?? [];
-      siblings.push(category);
-      children.set(parent.id, siblings);
-    } else {
-      roots.push(category);
-    }
-  }
-
-  const visited = new Set<number>();
-  const branches: Row[][] = [];
-  // Start with rooted branches. A legacy cycle can leave a branch without a root.
-  for (const root of [...roots, ...matching]) {
-    if (visited.has(root.id)) continue;
-    const branch: Row[] = [];
-    const pending = [{ category: root, depth: 0 }];
-    while (pending.length) {
-      const node = pending.pop()!;
-      if (visited.has(node.category.id)) continue;
-      visited.add(node.category.id);
-      const parentId = node.category.parentCategoryId;
-      branch.push({
-        ...node,
-        parentName: parentId ? (byId.get(parentId)?.name ?? 'Unavailable category') : undefined,
-      });
-      const next = children.get(node.category.id) ?? [];
-      for (let i = next.length - 1; i >= 0; i--) {
-        pending.push({ category: next[i], depth: node.depth + 1 });
-      }
-    }
-    branches.push(branch);
-  }
-  return branches;
-}
 
 export default function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -94,20 +46,16 @@ export default function CategoriesPage() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
   const [deleteError, setDeleteError] = useState('');
-  const groups = useMemo(
-    () =>
-      sections.map((section) => ({
-        ...section,
-        branches: categoryBranches(categories, section.type),
-      })),
-    [categories]
-  );
-
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [groupEditor, setGroupEditor] = useState<CategoryGroup | null>(null);
+  const [groupToDelete, setGroupToDelete] = useState<CategoryGroup | null>(null);
   const fetchCategories = useCallback(async () => {
     setIsLoading(true);
     setError('');
     try {
-      setCategories((await GetCategories()) || []);
+      const [cats, savedGroups] = await Promise.all([GetCategories(), GetCategoryGroups()]);
+      setCategories(cats || []);
+      setCategoryGroups(savedGroups || []);
     } catch (reason) {
       setError(errorText(reason) || 'Could not load categories.');
     } finally {
@@ -133,7 +81,10 @@ export default function CategoriesPage() {
   }
 
   const editing = editor && 'category' in editor ? editor.category : null;
-  const creating = editor && 'type' in editor ? editor : null;
+  const creating = editor && 'group' in editor ? editor : null;
+  const selectedGroup = editing
+    ? categoryGroups.find((group) => group.categoryIds.includes(editing.id))
+    : creating?.group;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
@@ -141,12 +92,9 @@ export default function CategoriesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Categories</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Organize income and expenses, and set the usual amounts for future budgets.
+            Organize income and expenses into groups. Plan amounts in Budgets.
           </p>
         </div>
-        <Button onClick={() => setEditor({ type: 'Expense' })}>
-          <Plus aria-hidden="true" className="mr-2 size-4" /> Add category
-        </Button>
       </header>
 
       {deleteError && (
@@ -166,18 +114,19 @@ export default function CategoriesPage() {
           Loading categories…
         </p>
       ) : (
-        groups.map(({ type, title, Icon, branches }) => {
+        sections.map(({ type, title, Icon }) => {
           const sectionId = `categories-${type.toLowerCase()}`;
-          const standalone = branches.filter((branch) => branch.length === 1);
-          const grouped = branches.filter((branch) => branch.length > 1);
-          const renderRow = (row: Row, group = false) => (
+          const ungrouped = categories.filter(
+            (category) =>
+              category.type === type &&
+              !categoryGroups.some((group) => group.categoryIds.includes(category.id))
+          );
+          const renderRow = (category: Category) => (
             <CategoryRow
-              key={row.category.id}
-              row={row}
-              group={group}
-              onEdit={() => setEditor({ category: row.category })}
-              onAddChild={() => setEditor({ type, parent: row.category })}
-              onDelete={() => setCategoryToDelete(row.category)}
+              key={category.id}
+              category={category}
+              onEdit={() => setEditor({ category })}
+              onDelete={() => setCategoryToDelete(category)}
             />
           );
           return (
@@ -200,42 +149,98 @@ export default function CategoriesPage() {
                   </span>
                   {title}
                 </h2>
-                <Button variant="outline" size="sm" onClick={() => setEditor({ type })}>
-                  <Plus aria-hidden="true" className="mr-1.5 size-4" />{' '}
-                  {type === 'Income' ? 'Add income category' : 'Add expense category'}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Create ${type.toLowerCase()} group`}
+                    onClick={() => setGroupEditor({ id: 0, name: '', type, categoryIds: [] })}
+                  >
+                    Create group
+                  </Button>
+                </div>
               </div>
               <div className="space-y-3 p-3 sm:p-4">
-                {branches.length > 0 ? (
-                  <>
-                    {grouped.map(([parent, ...children]) => (
-                      <article
-                        key={parent.category.id}
-                        aria-label={`${parent.category.name} group`}
-                        className="overflow-hidden rounded-lg border bg-muted/25"
-                      >
-                        {renderRow(parent, true)}
-                        <ul className="space-y-1 border-t p-2">
-                          {children.map((row) => (
-                            <li key={row.category.id}>{renderRow(row)}</li>
+                {categoryGroups
+                  .filter((group) => group.type === type)
+                  .map((group) => (
+                    <article
+                      key={group.id}
+                      aria-label={`${group.name} category group`}
+                      className="overflow-hidden rounded-xl border bg-muted/25"
+                    >
+                      <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
+                        <div>
+                          <h3 className="flex items-center gap-2 font-bold">
+                            <Folder
+                              className="size-4 text-sky-600 dark:text-sky-400"
+                              aria-hidden="true"
+                            />
+                            {group.name}
+                          </h3>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Category group · {group.categoryIds.length} categories
+                          </p>
+                        </div>
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setGroupEditor(group)}
+                            aria-label={`Edit ${group.name} group`}
+                          >
+                            Edit group
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${group.name} group`}
+                            onClick={() => setGroupToDelete(group)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      <ul className="space-y-1 p-2">
+                        {categories
+                          .filter((category) => group.categoryIds.includes(category.id))
+                          .map((category) => (
+                            <li key={category.id}>{renderRow(category)}</li>
                           ))}
-                        </ul>
-                      </article>
-                    ))}
-                    {standalone.length > 0 && (
-                      <ul
-                        aria-label={`Ungrouped ${title.toLowerCase()} categories`}
-                        className="space-y-1.5"
-                      >
-                        {standalone.map(([row]) => (
-                          <li key={row.category.id}>{renderRow(row)}</li>
-                        ))}
                       </ul>
-                    )}
-                  </>
-                ) : (
+                      {!group.categoryIds.length && (
+                        <p className="px-4 pb-4 text-sm text-muted-foreground">
+                          Add the first category to this group.
+                        </p>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-auto w-full justify-start rounded-none border-t px-4 py-3 text-muted-foreground"
+                        aria-label={`Add category to ${group.name}`}
+                        onClick={() => setEditor({ group })}
+                      >
+                        Add category
+                      </Button>
+                    </article>
+                  ))}
+                {ungrouped.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="px-2 text-sm font-semibold text-muted-foreground">Ungrouped</h3>
+                    <ul
+                      aria-label={`Ungrouped ${title.toLowerCase()} categories`}
+                      className="space-y-1.5"
+                    >
+                      {ungrouped.map((category) => (
+                        <li key={category.id}>{renderRow(category)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {!ungrouped.length && !categoryGroups.some((group) => group.type === type) && (
                   <p className="px-2 py-3 text-sm text-muted-foreground">
-                    {type === 'Income' ? 'No income categories yet.' : 'No expense categories yet.'}
+                    Create a group to start adding {type === 'Income' ? 'income' : 'expense'}{' '}
+                    categories.
                   </p>
                 )}
               </div>
@@ -248,22 +253,18 @@ export default function CategoriesPage() {
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editing
-                ? `Edit ${editing.name}`
-                : creating?.parent
-                  ? `Add to ${creating.parent.name}`
-                  : 'Create a category'}
+              {editing ? `Edit ${editing.name}` : `Add to ${creating?.group.name}`}
             </DialogTitle>
-            <DialogDescription>Set the category type, parent, and usual amount.</DialogDescription>
+            <DialogDescription>
+              Choose the category name and group. Its income or expense type follows the group.
+            </DialogDescription>
           </DialogHeader>
           {editor && (
             <AddCategoryForm
-              key={editing ? `edit-${editing.id}` : `new-${creating?.type}-${creating?.parent?.id}`}
-              categories={categories}
+              key={editing ? `edit-${editing.id}` : `new-${creating?.group.id}`}
+              groups={categoryGroups}
               categoryToEdit={editing}
-              initialCategory={
-                creating ? { type: creating.type, parentId: creating.parent?.id } : undefined
-              }
+              initialGroupId={selectedGroup?.id}
               onCategoryAdded={(keepOpen) => {
                 void fetchCategories();
                 if (!keepOpen) setEditor(null);
@@ -272,6 +273,54 @@ export default function CategoriesPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!groupEditor} onOpenChange={(open) => !open && setGroupEditor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {groupEditor?.id ? 'Edit category group' : 'Create category group'}
+            </DialogTitle>
+            <DialogDescription>
+              Organize categories without changing their transactions or funded envelopes.
+            </DialogDescription>
+          </DialogHeader>
+          {groupEditor && (
+            <CategoryGroupForm
+              group={groupEditor}
+              categories={categories}
+              onSaved={() => {
+                setGroupEditor(null);
+                void fetchCategories();
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={!!groupToDelete} onOpenChange={(open) => !open && setGroupToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {groupToDelete?.name} group?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Categories become ungrouped. Their transactions, recurring bills, and budget envelopes
+              stay intact.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (groupToDelete)
+                  void DeleteCategoryGroup(groupToDelete.id)
+                    .then(() => fetchCategories())
+                    .catch((e) => setDeleteError(errorText(e)));
+                setGroupToDelete(null);
+              }}
+            >
+              Remove group
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={!!categoryToDelete}
@@ -301,59 +350,18 @@ export default function CategoriesPage() {
 }
 
 function CategoryRow({
-  row,
-  group,
+  category,
   onEdit,
-  onAddChild,
   onDelete,
 }: {
-  row: Row;
-  group: boolean;
+  category: Category;
   onEdit: () => void;
-  onAddChild: () => void;
   onDelete: () => void;
 }) {
-  const { category, depth, parentName } = row;
-  const Icon = group ? Folder : depth > 0 ? CornerDownRight : Tag;
-  const Name = group ? 'h3' : 'p';
   return (
-    <div
-      className={cn(
-        'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-4 sm:px-3',
-        !group && 'rounded-md border bg-background/55'
-      )}
-    >
-      <div
-        className="flex min-w-0 items-center gap-2"
-        style={{ paddingInlineStart: Math.min(depth, 4) * 10 }}
-      >
-        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0">
-          <Name className="break-words text-sm font-semibold">{category.name}</Name>
-          {parentName && (
-            <p className={depth > 0 ? 'sr-only' : 'text-xs text-muted-foreground'}>
-              Parent: {parentName}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="col-start-1 row-start-2 pl-6 text-xs text-muted-foreground sm:col-start-2 sm:row-start-1 sm:pl-0 sm:text-right">
-        <span className="font-semibold tabular-nums text-card-foreground">
-          ${formatMoney(category.defaultAmount ?? 0)}
-        </span>{' '}
-        / budget
-      </div>
-      <div className="col-start-2 row-span-2 row-start-1 flex gap-0.5 sm:col-start-3 sm:row-span-1">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-8 text-muted-foreground"
-          aria-label={`Add subcategory to ${category.name}`}
-          title="Add subcategory"
-          onClick={onAddChild}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-        </Button>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border bg-background/55 px-3 py-2">
+      <p className="break-words text-sm font-semibold">{category.name}</p>
+      <div className="flex gap-0.5">
         <Button
           size="icon"
           variant="ghost"

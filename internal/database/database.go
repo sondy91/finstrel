@@ -509,7 +509,12 @@ func UpdateCategory(category models.Category) (models.Category, error) {
 	if category.ParentCategoryID != nil {
 		parentID = *category.ParentCategoryID
 	}
-	res, err := GetDB().Exec(`UPDATE categories
+	tx, err := GetDB().Begin()
+	if err != nil {
+		return models.Category{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE categories
 		SET name = ?, type = ?, parent_category_id = ?, default_amount = ? WHERE id = ?`,
 		category.Name, category.Type, parentID, category.DefaultAmount, category.ID)
 	if err != nil {
@@ -518,7 +523,10 @@ func UpdateCategory(category models.Category) (models.Category, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return models.Category{}, sql.ErrNoRows
 	}
-	return category, nil
+	if _, err := tx.Exec(`DELETE FROM category_group_members WHERE category_id=? AND group_id IN (SELECT id FROM category_groups WHERE type<>?)`, category.ID, category.Type); err != nil {
+		return models.Category{}, err
+	}
+	return category, tx.Commit()
 }
 
 // DeleteCategory deletes a category by its ID.
@@ -812,7 +820,7 @@ func populateBudgetPeriodFromDefaults(tx *sql.Tx, budgetPeriodID int64) error {
 		return err
 	}
 	_, _ = result.RowsAffected()
-	return nil
+	return applyRecurringFunding(tx, budgetPeriodID)
 }
 
 // GetBudgetPeriods retrieves all budget periods from the database, ordered by ID.
@@ -1296,6 +1304,10 @@ func ClearAllData() error {
 
 	// Delete in order to respect foreign key constraints
 	tables := []string{
+		"budget_recurring_funding",
+		"budget_funding_settings",
+		"category_group_members",
+		"category_groups",
 		"statement_reviews",
 		"bank_account_labels",
 		"budget_carry_entries",

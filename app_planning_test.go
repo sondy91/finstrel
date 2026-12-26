@@ -2,10 +2,12 @@ package main
 
 import (
 	"finstrel/internal/bankfeed"
+	"finstrel/internal/database"
 	"finstrel/internal/models"
 	"finstrel/internal/schedule"
 	"github.com/stretchr/testify/require"
 	"testing"
+	"time"
 )
 
 func TestBudgetPresetsUseInclusiveDateRanges(t *testing.T) {
@@ -25,8 +27,12 @@ func TestOnboardingSetupIsAtomicAndProtectsExistingData(t *testing.T) {
 	app := NewApp()
 	categories := []models.Category{{Name: "Food", Type: "Expense", DefaultAmount: 100}, {Name: "Food", Type: "Expense", DefaultAmount: 200}}
 	incomes := []models.IncomeSchedule{{Name: "Pay", Amount: 500, Schedule: schedule.Rule{Cadence: "weekly", AnchorDate: "2026-10-02"}}}
+	require.NoError(t, app.SaveOnboardingDraft(`{"step":10}`))
 	err := app.SeedOnboarding("October", "2026-10-01", "2026-10-31", categories, incomes)
 	require.Error(t, err)
+	draft, err := app.GetOnboardingDraft()
+	require.NoError(t, err)
+	require.Equal(t, `{"step":10}`, draft, "failed setup must preserve the draft")
 	cats, err := app.GetCategories()
 	require.NoError(t, err)
 	require.Empty(t, cats)
@@ -37,6 +43,9 @@ func TestOnboardingSetupIsAtomicAndProtectsExistingData(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, incomeRows)
 	require.NoError(t, app.SeedOnboarding("October", "2026-10-01", "2026-10-31", categories[:1], incomes))
+	draft, err = app.GetOnboardingDraft()
+	require.NoError(t, err)
+	require.Empty(t, draft, "successful setup clears its draft atomically")
 	require.Error(t, app.SeedOnboarding("October", "2026-10-01", "2026-10-31", categories[:1], incomes))
 	periods, err = app.GetBudgetPeriods()
 	require.NoError(t, err)
@@ -57,6 +66,51 @@ func TestOnboardingSetupIsAtomicAndProtectsExistingData(t *testing.T) {
 	require.Len(t, allocations, 2)
 	require.Equal(t, 100.0, allocations[0].AllocatedAmount)
 	require.Equal(t, 2500.0, allocations[1].AllocatedAmount)
+}
+
+func TestOnboardingWaitsForPendingDraftWrite(t *testing.T) {
+	defer setupTempDBAppForAccount(t)()
+	writer, err := database.GetDB().Begin()
+	require.NoError(t, err)
+	defer writer.Rollback()
+	_, err = writer.Exec(`INSERT INTO onboarding_draft(id,data) VALUES(1,'{"step":10}')`)
+	require.NoError(t, err)
+	complete := make(chan error, 1)
+	go func() {
+		complete <- NewApp().SeedOnboarding("December", "2026-12-01", "2026-12-31", []models.Category{
+			{Name: "Groceries", Type: "Expense", DefaultAmount: 250},
+			{Name: "Rent/Mortgage", Type: "Expense", DefaultAmount: 1000},
+			{Name: "Savings", Type: "Expense", DefaultAmount: 100},
+		}, []models.IncomeSchedule{
+			{Name: "First paycheck", Amount: 500, Active: true, Schedule: schedule.Rule{Cadence: "biweekly", AnchorDate: "2026-11-27"}},
+			{Name: "Second paycheck", Amount: 300, Active: true, Schedule: schedule.Rule{Cadence: "weekly", AnchorDate: "2026-11-27"}},
+		})
+	}()
+	select {
+	case err := <-complete:
+		t.Fatalf("starter creation should wait for the pending writer, returned %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.NoError(t, writer.Commit())
+	select {
+	case err := <-complete:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("starter creation did not finish after the draft write committed")
+	}
+	app := NewApp()
+	periods, err := app.GetBudgetPeriods()
+	require.NoError(t, err)
+	require.Len(t, periods, 1)
+	allocations, err := app.GetBudgetAllocationsByBudgetPeriodID(periods[0].ID)
+	require.NoError(t, err)
+	require.Len(t, allocations, 5)
+	incomes, err := app.GetIncomeSchedules()
+	require.NoError(t, err)
+	require.Len(t, incomes, 2)
+	draft, err := app.GetOnboardingDraft()
+	require.NoError(t, err)
+	require.Empty(t, draft)
 }
 
 func TestBudgetReviewCountsIndependentIncomeSchedules(t *testing.T) {

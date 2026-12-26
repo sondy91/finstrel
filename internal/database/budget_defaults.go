@@ -8,6 +8,7 @@ import (
 func GetBudgetDefaultAmountsFromPeriod(periodID int64) (map[int64]float64, error) {
 	rows, err := GetDB().Query(`
 		SELECT a.category_id, a.allocated_amount - COALESCE(carry.amount, 0)
+			- COALESCE((SELECT SUM(f.amount) FROM budget_recurring_funding f WHERE f.period_id=a.budget_period_id AND f.category_id=a.category_id),0)
 		FROM budget_allocations a
 		LEFT JOIN (
 			SELECT e.category_id, SUM(e.amount) AS amount
@@ -38,6 +39,14 @@ func SaveBudgetDefaults(amounts map[int64]float64) error {
 }
 
 func SaveBudgetDefaultsAndPeriod(amounts map[int64]float64, periodID int64) error {
+	return saveBudgetTemplate(amounts, periodID, nil)
+}
+
+func SaveBudgetTemplate(amounts map[int64]float64, periodID int64, round bool) error {
+	return saveBudgetTemplate(amounts, periodID, &round)
+}
+
+func saveBudgetTemplate(amounts map[int64]float64, periodID int64, round *bool) error {
 	tx, err := GetDB().Begin()
 	if err != nil {
 		return err
@@ -75,6 +84,11 @@ func SaveBudgetDefaultsAndPeriod(amounts map[int64]float64, periodID int64) erro
 			if _, err := tx.Exec(`INSERT INTO budget_allocations(budget_period_id,category_id,allocated_amount) VALUES(?,?,?) ON CONFLICT(budget_period_id,category_id) DO UPDATE SET allocated_amount=excluded.allocated_amount`, periodID, id, amount); err != nil {
 				return err
 			}
+		}
+	}
+	if round != nil {
+		if _, err := tx.Exec(`INSERT INTO budget_funding_settings(id,round_up) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET round_up=excluded.round_up`, *round); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
