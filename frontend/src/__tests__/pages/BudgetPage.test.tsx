@@ -12,6 +12,10 @@ vi.mock('../../wailsAdapter', () => ({
   ReconcileBudgetCarry: vi.fn(),
   GetBudgetAllocationsByBudgetPeriodID: vi.fn(),
   GetCategories: vi.fn(),
+  GetCategoryGroups: vi.fn(),
+  GetBudgetRecurringFunding: vi.fn(),
+  ApplyRecurringFunding: vi.fn(),
+  UpdateBudgetAllocation: vi.fn(),
   DeleteBudgetAllocation: vi.fn(),
 }));
 
@@ -49,6 +53,8 @@ describe('BudgetPage', () => {
     // Set up default mock implementations on mocked adapter API
     (Adapter.GetBudgetPeriods as unknown as Mock).mockResolvedValue(mockBudgetPeriods as any);
     (Adapter.GetCategories as unknown as Mock).mockResolvedValue(mockCategories as any);
+    vi.mocked(Adapter.GetCategoryGroups).mockResolvedValue([]);
+    vi.mocked(Adapter.GetBudgetRecurringFunding).mockResolvedValue([]);
     (Adapter.GetBudgetAllocationsByBudgetPeriodID as unknown as Mock).mockResolvedValue(
       mockAllocations as any
     );
@@ -143,6 +149,52 @@ describe('BudgetPage', () => {
     expect(within(groceries).getAllByText('—')).toHaveLength(2);
   });
 
+  it('shows named bill reserves inside grouped envelopes and edits only extra spending', async () => {
+    vi.mocked(Adapter.GetCategories).mockResolvedValue([
+      { id: 7, name: 'Memberships', type: 'Expense', defaultAmount: 0 },
+    ]);
+    vi.mocked(Adapter.GetCategoryGroups).mockResolvedValue([
+      { id: 1, name: 'Lifestyle', type: 'Expense', categoryIds: [7] },
+    ]);
+    vi.mocked(Adapter.GetBudgetAllocationsByBudgetPeriodID).mockResolvedValue([
+      { id: 4, categoryId: 7, budgetPeriodId: 1, allocatedAmount: 10.84 },
+    ]);
+    vi.mocked(Adapter.GetBudgetRecurringFunding).mockResolvedValue([
+      {
+        billId: 1,
+        categoryId: 7,
+        name: 'Costco membership',
+        cadence: 'yearly',
+        paymentAmount: 130,
+        amount: 10.84,
+      },
+    ]);
+    vi.mocked(Adapter.ApplyRecurringFunding).mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<BudgetPage />);
+    await user.click(await screen.findByText('August 2025'));
+    const row = (await screen.findByText('Memberships')).closest('tr')!;
+    expect(within(row).getByText('Costco membership · $10.84 reserved')).toBeInTheDocument();
+    expect(within(row).getByRole('meter', { name: 'Memberships spending' })).toHaveAttribute(
+      'aria-valuenow',
+      '0'
+    );
+    expect(screen.getByRole('columnheader', { name: 'Planned' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actual' })).toBeInTheDocument();
+    await user.click(
+      within(row).getByRole('button', { name: 'Edit planned amount for Memberships' })
+    );
+    expect(screen.getByLabelText('Extra spending for Memberships')).toHaveValue(0);
+    await user.clear(screen.getByLabelText('Extra spending for Memberships'));
+    await user.type(screen.getByLabelText('Extra spending for Memberships'), '5');
+    await user.click(screen.getByRole('button', { name: 'Save planned amount' }));
+    await waitFor(() => expect(Adapter.UpdateBudgetAllocation).toHaveBeenCalledWith(4, 15.84));
+    await user.click(screen.getByRole('button', { name: 'Lifestyle 1 envelope' }));
+    expect(screen.queryByText('Memberships')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Update recurring funding' }));
+    await waitFor(() => expect(Adapter.ApplyRecurringFunding).toHaveBeenCalledWith(1));
+  });
+
   it('shows empty states when there are no budget periods', async () => {
     (Adapter.GetBudgetPeriods as unknown as Mock).mockResolvedValueOnce([] as any);
     render(<BudgetPage />);
@@ -168,7 +220,7 @@ describe('BudgetPage', () => {
 
     // AddBudgetAllocationForm rendered (category label present)
     await screen.findByLabelText(/^Category$/i);
-    expect(screen.getByRole('button', { name: /^Add Allocation$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Add envelope$/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
     expect(screen.queryByLabelText(/^Category$/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create your first envelope/i })).toBeInTheDocument();

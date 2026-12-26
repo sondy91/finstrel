@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import ExpenseCategorySelect from '@/components/ExpenseCategorySelect';
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import {
+  AddCategoryWithDefault,
   DeleteBill,
   DeleteIncomeSchedule,
   GetBills,
@@ -632,7 +634,18 @@ export default function RecurringPage() {
           if (!v && !busy) setDraft(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto"
+          onEscapeKeyDown={(event) => {
+            const target = event.target;
+            if (
+              target instanceof HTMLElement &&
+              target.id === 'schedule-category' &&
+              target.getAttribute('aria-expanded') === 'true'
+            )
+              event.preventDefault();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {draft?.entry.id ? 'Edit' : 'Add'}{' '}
@@ -751,21 +764,23 @@ export default function RecurringPage() {
               {draft.kind === 'bill' && (
                 <div>
                   <Label htmlFor="schedule-category">Expense category</Label>
-                  <Select
+                  <ExpenseCategorySelect
                     id="schedule-category"
-                    required
-                    value={(draft.entry as ScheduledBill).categoryId || ''}
-                    onChange={(e) => patch({ categoryId: Number(e.target.value) })}
-                  >
-                    <option value="">Choose category</option>
-                    {categories
-                      .filter((c) => c.type === 'Expense')
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                  </Select>
+                    categories={categories}
+                    value={(draft.entry as ScheduledBill).categoryId || 0}
+                    disabled={busy}
+                    onChange={(categoryId) => patch({ categoryId })}
+                    onCreate={async (name) => {
+                      setBusy(true);
+                      try {
+                        const category = await AddCategoryWithDefault(name, 'Expense', null, 0);
+                        setCategories((current) => [...current, category]);
+                        return category;
+                      } finally {
+                        if (mounted.current) setBusy(false);
+                      }
+                    }}
+                  />
                 </div>
               )}
               {draft.kind === 'income' && (

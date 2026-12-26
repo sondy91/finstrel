@@ -1,242 +1,146 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { Loader2 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
-import { models } from '../../wailsjs/go/models';
-import { AddCategoryWithDefault, GetCategories, UpdateCategory } from '../wailsAdapter';
+import type { models } from '../../wailsjs/go/models';
+import type { CategoryGroup } from '@/lib/budgetFunding';
+import { errorText } from '@/lib/planning';
+import { GetCategoryGroups, SaveCategoryInGroup } from '@/wailsAdapter';
 
-type Category = models.Category;
-
-interface AddCategoryFormProps {
-  onCategoryAdded: (keepOpen: boolean) => void;
-  categories?: Category[];
-  categoryToEdit?: Category | null;
-  initialCategory?: { type: 'Income' | 'Expense'; parentId?: number };
-}
-
-interface CategoryFormData {
-  name: string;
-  type: 'Income' | 'Expense';
-  parentCategoryID: string;
-  defaultAmount: string;
-}
-
-const AddCategoryForm: React.FC<AddCategoryFormProps> = ({
+export default function AddCategoryForm({
   onCategoryAdded,
-  categories: propCategories,
+  groups: providedGroups,
   categoryToEdit,
-  initialCategory,
-}) => {
-  const newCategory = (): CategoryFormData => ({
-    name: '',
-    type: initialCategory?.type ?? 'Expense',
-    parentCategoryID: String(initialCategory?.parentId ?? 0),
-    defaultAmount: '0',
-  });
-  const [formData, setFormData] = useState<CategoryFormData>(newCategory);
-  const [existingCategories, setExistingCategories] = useState<Category[]>(propCategories || []);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [addAnother, setAddAnother] = useState<boolean>(false);
-  const nameInputRef = useRef<HTMLInputElement>(null);
-  const isEditMode = !!categoryToEdit;
+  initialGroupId,
+}: {
+  onCategoryAdded: (keepOpen: boolean) => void;
+  groups?: CategoryGroup[];
+  categoryToEdit?: models.Category | null;
+  initialGroupId?: number;
+}) {
+  const [groups, setGroups] = useState<CategoryGroup[]>(providedGroups ?? []);
+  const [name, setName] = useState(categoryToEdit?.name ?? '');
+  const [groupId, setGroupId] = useState(String(initialGroupId ?? ''));
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(!providedGroups);
+  const [error, setError] = useState('');
+  const [addAnother, setAddAnother] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const isEdit = !!categoryToEdit;
+  const initialType =
+    categoryToEdit?.type ?? groups.find((group) => group.id === initialGroupId)?.type;
+  const availableGroups = groups.filter((group) => !initialType || group.type === initialType);
 
   useEffect(() => {
-    if (!propCategories) {
-      const fetchExistingCategories = async () => {
-        try {
-          const cats = await GetCategories();
-          setExistingCategories(cats || []);
-        } catch (err) {
-          console.error('Error fetching existing categories for form:', err);
-        }
-      };
-      fetchExistingCategories();
-    } else {
-      setExistingCategories(propCategories);
-    }
-  }, [propCategories]);
-
-  useEffect(() => {
-    if (!categoryToEdit) return;
-    setFormData({
-      name: categoryToEdit.name,
-      type: categoryToEdit.type as 'Income' | 'Expense',
-      parentCategoryID: categoryToEdit.parentCategoryId
-        ? String(categoryToEdit.parentCategoryId)
-        : '0',
-      defaultAmount: String(categoryToEdit.defaultAmount || 0),
-    });
-    setAddAnother(false);
-  }, [categoryToEdit]);
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setFormData((prevData) => ({
-      ...prevData,
-      [name]: value,
-    }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setError(null);
-    setSuccessMessage(null);
-
-    if (!formData.name.trim()) {
-      setError('Category name cannot be empty.');
-      setIsSubmitting(false);
+    if (providedGroups) {
+      setGroups(providedGroups);
       return;
     }
+    let active = true;
+    GetCategoryGroups()
+      .then((saved) => {
+        if (active) setGroups(saved || []);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [providedGroups]);
 
-    let parentID: number | null = parseInt(formData.parentCategoryID, 10);
-    if (isNaN(parentID) || parentID === 0) {
-      parentID = null;
-    }
-
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || loading) return;
+    setBusy(true);
+    setError('');
     try {
-      const defaultAmount = Number(formData.defaultAmount);
-      if (!Number.isFinite(defaultAmount) || defaultAmount < 0) {
-        setError('Default amount must be zero or greater.');
-        setIsSubmitting(false);
-        return;
-      }
-      const createdCategory: models.Category =
-        isEditMode && categoryToEdit
-          ? await UpdateCategory(
-              categoryToEdit.id,
-              formData.name,
-              formData.type,
-              parentID,
-              defaultAmount
-            )
-          : await AddCategoryWithDefault(formData.name, formData.type, parentID, defaultAmount);
-
-      setSuccessMessage(
-        `Category "${createdCategory.name}" ${isEditMode ? 'updated' : 'added'} successfully!`
+      await SaveCategoryInGroup(
+        categoryToEdit?.id ?? 0,
+        name.trim(),
+        groupId ? Number(groupId) : null
       );
-
-      if (addAnother && !isEditMode) {
-        setFormData((prevData) => ({ ...prevData, name: '' }));
-      } else {
-        setFormData(newCategory());
-      }
-
-      const cats = await GetCategories();
-      setExistingCategories(cats || []);
-
-      onCategoryAdded(addAnother && !isEditMode);
-
-      if (addAnother && !isEditMode) {
-        requestAnimationFrame(() => nameInputRef.current?.focus());
-      }
-    } catch (err: unknown) {
-      console.error('Error adding category:', err);
-      setError(
-        (err instanceof Error ? err.message : typeof err === 'string' ? err : '') ||
-          'Failed to save category.'
-      );
+      if (addAnother && !isEdit) setName('');
+      onCategoryAdded(addAnother && !isEdit);
+      if (addAnother && !isEdit) requestAnimationFrame(() => input.current?.focus());
+    } catch (e) {
+      setError(errorText(e));
     } finally {
-      setIsSubmitting(false);
-      setTimeout(() => setSuccessMessage(null), 3000);
+      setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-      {successMessage && (
-        <p className="text-sm font-medium text-green-600 dark:text-green-400">{successMessage}</p>
-      )}
-
+    <form onSubmit={submit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="name">Category Name</Label>
+        <Label htmlFor="category-name">Category name</Label>
         <Input
-          ref={nameInputRef}
-          type="text"
-          id="name"
-          name="name"
-          value={formData.name}
-          onChange={handleInputChange}
-          placeholder="e.g., Groceries"
+          ref={input}
+          id="category-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g., Electricity"
           required
+          disabled={busy}
         />
       </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="type">Category Type</Label>
-          <Select id="type" name="type" value={formData.type} onChange={handleInputChange}>
-            <option value="Expense">Expense</option>
-            <option value="Income">Income</option>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="parentCategoryID">Parent Category (Optional)</Label>
-          <Select
-            id="parentCategoryID"
-            name="parentCategoryID"
-            value={formData.parentCategoryID}
-            onChange={handleInputChange}
-          >
-            <option value="0">-- No Parent --</option>
-            {existingCategories
-              .filter((cat) => cat.id !== categoryToEdit?.id)
-              .map((cat) => (
-                <option key={cat.id} value={cat.id.toString()}>
-                  {cat.name} ({cat.type})
-                </option>
-              ))}
-          </Select>
-        </div>
-      </div>
-
       <div className="space-y-2">
-        <Label htmlFor="defaultAmount">Usual amount per budget</Label>
-        <Input
-          id="defaultAmount"
-          name="defaultAmount"
-          type="number"
-          min="0"
-          step="0.01"
-          value={formData.defaultAmount}
-          onChange={handleInputChange}
-        />
-        <p className="text-xs text-muted-foreground">New budgets start with this amount.</p>
+        <Label htmlFor="category-group">Group</Label>
+        <Select
+          id="category-group"
+          value={groupId}
+          onChange={(e) => setGroupId(e.target.value)}
+          required={!isEdit}
+          disabled={busy || loading}
+        >
+          <option value="">{isEdit ? 'Ungrouped' : 'Choose a group'}</option>
+          {availableGroups.map((group) => (
+            <option key={group.id} value={group.id}>
+              {group.name}
+            </option>
+          ))}
+        </Select>
+        {loading ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Loading groups…
+          </p>
+        ) : (
+          !availableGroups.length && (
+            <p className="text-xs text-muted-foreground">
+              Create a group on the Categories page first.
+            </p>
+          )
+        )}
       </div>
-
-      {!isEditMode && (
-        <div className="flex items-center space-x-2">
+      {!isEdit && (
+        <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            id="addAnother"
             checked={addAnother}
             onChange={(e) => setAddAnother(e.target.checked)}
-            className="h-4 w-4 rounded border-input"
+            disabled={busy}
           />
-          <Label htmlFor="addAnother" className="font-normal cursor-pointer">
-            Keep this open to add another category
-          </Label>
-        </div>
+          Keep this open to add another category
+        </label>
       )}
-
-      <Button type="submit" disabled={isSubmitting} className="w-full">
-        {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        {isSubmitting
-          ? isEditMode
-            ? 'Saving...'
-            : 'Adding...'
-          : isEditMode
-            ? 'Save Category'
-            : 'Add Category'}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <Button
+        type="submit"
+        disabled={busy || loading || (!isEdit && !availableGroups.length)}
+        className="w-full"
+      >
+        {busy && <Loader2 className="mr-2 size-4 animate-spin" />}
+        {busy ? 'Saving…' : isEdit ? 'Save category' : 'Add category'}
       </Button>
     </form>
   );
-};
-
-export default AddCategoryForm;
+}

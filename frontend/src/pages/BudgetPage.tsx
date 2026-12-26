@@ -5,6 +5,9 @@ import BudgetDateFields from '@/components/BudgetDateFields';
 import ScheduledActivityPreview from '@/components/ScheduledActivityPreview';
 import BudgetCloseoutPanel from '@/components/BudgetCloseoutPanel';
 import BudgetDefaultsDialog from '@/components/BudgetDefaultsDialog';
+import BudgetProgress from '@/components/BudgetProgress';
+import BudgetSummary from '@/components/BudgetSummary';
+import { fundingTotal, type CategoryGroup, type RecurringFunding } from '@/lib/budgetFunding';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,9 +38,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatMoney } from '@/lib/utils';
+import { cn, formatMoney } from '@/lib/utils';
 import { Edit2, Plus, Save, Trash2, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { models } from '../../wailsjs/go/models';
 import AddBudgetAllocationForm from '../components/AddBudgetAllocationForm';
 import AddCategoryForm from '../components/AddCategoryForm';
@@ -56,6 +59,9 @@ import {
   GetCarryStatus,
   ReconcileBudgetCarry,
   UpdateBudgetPeriodStatus,
+  GetCategoryGroups,
+  GetBudgetRecurringFunding,
+  ApplyRecurringFunding,
 } from '../wailsAdapter';
 
 const BudgetPage: React.FC<{
@@ -92,6 +98,12 @@ const BudgetPage: React.FC<{
   const [reconciling, setReconciling] = useState(false);
 
   const [categories, setCategories] = useState<models.Category[]>([]);
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [funding, setFunding] = useState<RecurringFunding[]>([]);
+  const [fundingBusy, setFundingBusy] = useState(false);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const allocationRequest = useRef(0);
+  const selectedId = useRef<number | null>(null);
   const [isLoadingCategories, setIsLoadingCategories] = useState<boolean>(true);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
 
@@ -142,8 +154,9 @@ const BudgetPage: React.FC<{
     setIsLoadingCategories(true);
     setCategoriesError(null);
     try {
-      const cats = await GetCategories();
+      const [cats, groups] = await Promise.all([GetCategories(), GetCategoryGroups()]);
       setCategories(cats || []);
+      setCategoryGroups(groups || []);
     } catch (err: any) {
       console.error('Error fetching categories:', err);
       setCategoriesError(err.message || 'Failed to fetch categories');
@@ -185,7 +198,7 @@ const BudgetPage: React.FC<{
         nextPeriodEnd
       );
       await fetchBudgetPeriods();
-      setSelectedPeriod(next);
+      handlePeriodSelect(next);
       setIsHandoffOpen(false);
     } catch (err: unknown) {
       setHandoffError(errorText(err));
@@ -195,24 +208,37 @@ const BudgetPage: React.FC<{
   };
 
   const handlePeriodSelect = (period: models.BudgetPeriod) => {
+    selectedId.current = period.id;
+    allocationRequest.current++;
+    setAllocations([]);
+    setFunding([]);
+    setActivity(null);
+    setIsLoadingAllocations(true);
     setSelectedPeriod(period);
     setShowAddAllocationForm(false);
     setEditingAllocationId(null);
   };
 
   const fetchAllocationsForSelectedPeriod = async () => {
-    if (!selectedPeriod) return;
+    if (!selectedPeriod || selectedPeriod.id !== selectedId.current) return;
+    const version = ++allocationRequest.current;
     setIsLoadingAllocations(true);
     setAllocationsError(null);
     try {
-      const fetchedAllocations = await GetBudgetAllocationsByBudgetPeriodID(selectedPeriod.id);
+      const [fetchedAllocations, reserves] = await Promise.all([
+        GetBudgetAllocationsByBudgetPeriodID(selectedPeriod.id),
+        GetBudgetRecurringFunding(selectedPeriod.id),
+      ]);
+      if (version !== allocationRequest.current) return;
       setAllocations(fetchedAllocations || []);
+      setFunding(reserves || []);
       setCloseoutRevision((v) => v + 1);
     } catch (err: any) {
+      if (version !== allocationRequest.current) return;
       console.error(`Error fetching allocations for period ${selectedPeriod.id}:`, err);
       setAllocationsError(err.message || 'Failed to fetch allocations');
     } finally {
-      setIsLoadingAllocations(false);
+      if (version === allocationRequest.current) setIsLoadingAllocations(false);
     }
   };
 
@@ -222,6 +248,9 @@ const BudgetPage: React.FC<{
     } else {
       setAllocations([]);
     }
+    return () => {
+      allocationRequest.current++;
+    };
   }, [selectedPeriod]);
 
   useEffect(() => {
@@ -296,9 +325,9 @@ const BudgetPage: React.FC<{
     }
   };
 
-  const handleCategoryCreatedFromBudget = () => {
+  const handleCategoryCreatedFromBudget = (keepOpen = false) => {
     fetchCategories();
-    setIsCreateCategoryOpen(false);
+    if (!keepOpen) setIsCreateCategoryOpen(false);
   };
 
   const populateFromDefaults = async () => {
@@ -318,11 +347,59 @@ const BudgetPage: React.FC<{
 
   const allocationType = (allocation: models.BudgetAllocation) =>
     categories.find((category) => category.id === allocation.categoryId)?.type || 'Expense';
+  const allocationGroup = (allocation: models.BudgetAllocation) => {
+    const group = categoryGroups.find(
+      (group) =>
+        group.type === allocationType(allocation) &&
+        group.categoryIds.includes(allocation.categoryId)
+    );
+    return (
+      group?.name ?? (allocationType(allocation) === 'Income' ? 'Income' : 'Ungrouped expenses')
+    );
+  };
+  const groupKey = (allocation: models.BudgetAllocation) =>
+    `${allocationType(allocation)}-${allocationGroup(allocation)}`;
+  const actual = (allocation: models.BudgetAllocation) =>
+    (allocationType(allocation) === 'Income'
+      ? activity?.incomeByCategory
+      : activity?.spentByCategory)?.[allocation.categoryId] ?? 0;
   const displayAllocations = [...allocations].sort(
     (a, b) =>
-      allocationType(a).localeCompare(allocationType(b)) ||
+      Number(allocationType(b) === 'Income') - Number(allocationType(a) === 'Income') ||
+      allocationGroup(a).localeCompare(allocationGroup(b)) ||
       getCategoryName(a.categoryId).localeCompare(getCategoryName(b.categoryId))
   );
+  const sumPlanned = (type: string) =>
+    allocations
+      .filter((a) => allocationType(a) === type)
+      .reduce((sum, a) => sum + a.allocatedAmount, 0);
+  const expenseGroups = [
+    ...new Set(
+      displayAllocations.filter((a) => allocationType(a) === 'Expense').map(allocationGroup)
+    ),
+  ].map((name) => {
+    const entries = allocations.filter(
+      (a) => allocationType(a) === 'Expense' && allocationGroup(a) === name
+    );
+    return {
+      name,
+      planned: entries.reduce((sum, a) => sum + a.allocatedAmount, 0),
+      actual: entries.reduce((sum, a) => sum + actual(a), 0),
+    };
+  });
+  const updateFunding = async () => {
+    if (!selectedPeriod || fundingBusy) return;
+    setFundingBusy(true);
+    setAllocationsError(null);
+    try {
+      await ApplyRecurringFunding(selectedPeriod.id);
+      await fetchAllocationsForSelectedPeriod();
+    } catch (e) {
+      setAllocationsError(errorText(e));
+    } finally {
+      setFundingBusy(false);
+    }
+  };
 
   const requestDeleteAllocation = (id: number) => {
     setAllocationToDelete(id);
@@ -346,7 +423,14 @@ const BudgetPage: React.FC<{
   // Inline Editing Handlers
   const startEditingAllocation = (allocation: models.BudgetAllocation) => {
     setEditingAllocationId(allocation.id);
-    setEditingAmount(allocation.allocatedAmount.toString());
+    const reserved =
+      allocationType(allocation) === 'Expense'
+        ? fundingTotal(funding, allocation.categoryId) +
+          (carry?.amounts?.[allocation.categoryId] || 0)
+        : 0;
+    setEditingAmount(
+      String(Math.max(0, Math.round((allocation.allocatedAmount - reserved) * 100) / 100))
+    );
   };
 
   const cancelEditingAllocation = () => {
@@ -355,11 +439,20 @@ const BudgetPage: React.FC<{
   };
 
   const saveAllocation = async (id: number) => {
-    const amount = parseFloat(editingAmount);
-    if (isNaN(amount)) {
+    const extra = Number(editingAmount);
+    if (!Number.isFinite(extra) || extra < 0) {
       // Could show toast error here
+      setAllocationsError('Enter a finite, non-negative amount.');
       return;
     }
+    const allocation = allocations.find((entry) => entry.id === id);
+    if (!allocation) return;
+    const reserved =
+      allocationType(allocation) === 'Expense'
+        ? fundingTotal(funding, allocation.categoryId) +
+          (carry?.amounts?.[allocation.categoryId] || 0)
+        : 0;
+    const amount = Math.round((extra + reserved) * 100) / 100;
     try {
       await UpdateBudgetAllocation(id, amount);
       setEditingAllocationId(null);
@@ -405,9 +498,10 @@ const BudgetPage: React.FC<{
     <div className="page-container max-w-7xl mx-auto py-8 px-6">
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Budget Management</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Budget</h1>
           <p className="text-muted-foreground mt-2">
-            Manage your budget periods and envelope allocations.
+            Give each category an envelope. Plan the money, track actual spending, and see what
+            remains.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -482,261 +576,402 @@ const BudgetPage: React.FC<{
           />
         )}
         {selectedPeriod ? (
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div className="flex items-center gap-4">
-                <CardTitle>Envelopes for: {selectedPeriod.name}</CardTitle>
-                {activity && activity.activeIncomeSchedules > 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Expected scheduled income: {money(activity.expectedScheduledIncome)}
-                  </p>
-                )}
-                <Button variant="ghost" size="icon" onClick={openEditPeriodDialog}>
-                  <Edit2 className="h-4 w-4" />
-                </Button>
-              </div>
-              {!showAddAllocationForm && (
-                <div className="flex gap-2">
-                  {selectedPeriod.status === 'Closed' && (
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+            <Card className="min-w-0">
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <CardTitle>Envelopes for: {selectedPeriod.name}</CardTitle>
+                  {activity && activity.activeIncomeSchedules > 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Expected scheduled income: {money(activity.expectedScheduledIncome)}
+                    </p>
+                  )}
+                  <Button variant="ghost" size="icon" onClick={openEditPeriodDialog}>
+                    <Edit2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                {!showAddAllocationForm && (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedPeriod.status === 'Closed' && (
+                      <Button
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            await UpdateBudgetPeriodStatus(selectedPeriod.id, 'Open');
+                            await fetchBudgetPeriods();
+                          } catch (e: any) {
+                            setAllocationsError(e.message || 'Unable to reopen budget');
+                          }
+                        }}
+                        size="sm"
+                      >
+                        Reopen for review
+                      </Button>
+                    )}
+                    {['Open', 'Closed'].includes(selectedPeriod.status) && (
+                      <Button
+                        variant="outline"
+                        onClick={() => openHandoff(selectedPeriod)}
+                        size="sm"
+                      >
+                        Start next period
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
-                      onClick={async () => {
-                        try {
-                          await UpdateBudgetPeriodStatus(selectedPeriod.id, 'Open');
-                          await fetchBudgetPeriods();
-                        } catch (e: any) {
-                          setAllocationsError(e.message || 'Unable to reopen budget');
-                        }
-                      }}
+                      size="sm"
+                      disabled={fundingBusy || selectedPeriod.status !== 'Open'}
+                      onClick={() => void updateFunding()}
+                    >
+                      {fundingBusy ? 'Updating…' : 'Update recurring funding'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={populateFromDefaults}
+                      disabled={selectedPeriod.status !== 'Open'}
                       size="sm"
                     >
-                      Reopen for review
+                      Populate defaults
                     </Button>
-                  )}
-                  {['Open', 'Closed'].includes(selectedPeriod.status) && (
-                    <Button variant="outline" onClick={() => openHandoff(selectedPeriod)} size="sm">
-                      Start next period
+                    <Button onClick={() => setShowAddAllocationForm(true)} size="sm">
+                      <Plus className="h-4 w-4 mr-2" />
+                      Add Envelope
                     </Button>
-                  )}
-                  <Button variant="outline" onClick={populateFromDefaults} size="sm">
-                    Populate defaults
-                  </Button>
-                  <Button onClick={() => setShowAddAllocationForm(true)} size="sm">
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add Envelope
-                  </Button>
-                </div>
-              )}
-            </CardHeader>
-            <CardContent>
-              {carry && (
-                <div className="mb-4 space-y-2 text-sm">
-                  <p>Carried from {carry.sourceName}. Budgeted amounts include carried balances.</p>
-                  {carry.reviewError && (
-                    <p role="alert" className="text-destructive">
-                      {carry.reviewError}
+                  </div>
+                )}
+              </CardHeader>
+              <CardContent>
+                <p className="mb-5 max-w-2xl text-xs text-muted-foreground">
+                  Planned includes recurring reserves, extra spending, and carried balances. Update
+                  recurring funding adds changed bill reserves once; existing extra spending stays
+                  intact.
+                </p>
+                {carry && (
+                  <div className="mb-4 space-y-2 text-sm">
+                    <p>
+                      Carried from {carry.sourceName}. Budgeted amounts include carried balances.
                     </p>
-                  )}
-                  {Object.keys(carry.changes || {}).length > 0 && (
-                    <div className="rounded border p-3">
-                      <p>Changes to {carry.sourceName} affect these balances:</p>
-                      <ul className="mt-2 space-y-1">
-                        {Object.entries(carry.changes).map(([id, amount]) => (
-                          <li key={id}>
-                            {getCategoryName(Number(id))}: {money(amount)}
-                          </li>
-                        ))}
-                      </ul>
-                      <Button
-                        className="mt-3"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void reconcile()}
-                        disabled={
-                          reconciling ||
-                          carry.sourceStatus !== 'Closed' ||
-                          selectedPeriod.status !== 'Open'
-                        }
-                      >
-                        Update carried balances
-                      </Button>
-                      {(carry.sourceStatus !== 'Closed' || selectedPeriod.status !== 'Open') && (
-                        <p className="mt-2 text-muted-foreground">
-                          Close the previous budget and reopen this one to update balances.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {carryError && (
-                    <p role="alert" className="text-destructive">
-                      {carryError}
-                    </p>
-                  )}
-                </div>
-              )}
-              {isLoadingAllocations && (
-                <p className="text-muted-foreground">Loading envelopes...</p>
-              )}
-              {allocationsError && <p className="text-destructive">Error: {allocationsError}</p>}
-
-              {showAddAllocationForm ? (
-                <div className="bg-muted/30 p-6 rounded-lg border mb-6">
-                  <h4 className="text-lg font-semibold mb-4">Add Envelope</h4>
-                  {isLoadingCategories && <p>Loading categories for form...</p>}
-                  {categoriesError && <p className="text-destructive">{categoriesError}</p>}
-                  {!isLoadingCategories && !categoriesError && (
-                    <AddBudgetAllocationForm
-                      budgetPeriodId={selectedPeriod.id}
-                      categories={categories}
-                      existingAllocations={allocations}
-                      onAllocationModified={handleAllocationModified}
-                      allocationToEdit={null}
-                      onCreateCategory={() => setIsCreateCategoryOpen(true)}
-                    />
-                  )}
-                  <Button
-                    variant="ghost"
-                    onClick={() => setShowAddAllocationForm(false)}
-                    className="mt-4"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  {!isLoadingAllocations && !allocationsError && allocations.length === 0 && (
-                    <div className="text-center py-12">
-                      <p className="text-muted-foreground mb-4">
-                        No envelopes found for this period.
+                    {carry.reviewError && (
+                      <p role="alert" className="text-destructive">
+                        {carry.reviewError}
                       </p>
-                      <Button onClick={() => setShowAddAllocationForm(true)} variant="outline">
-                        Create your first envelope
-                      </Button>
-                    </div>
-                  )}
-                  {!isLoadingAllocations && !allocationsError && allocations.length > 0 && (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Category</TableHead>
-                          <TableHead>Budgeted Amount</TableHead>
-                          <TableHead>Carried</TableHead>
-                          <TableHead>Activity</TableHead>
-                          <TableHead>Remaining</TableHead>
-                          <TableHead className="text-right">Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {displayAllocations.map((alloc, index) => (
-                          <React.Fragment key={alloc.id}>
-                            {index === 0 ||
-                            allocationType(displayAllocations[index - 1]) !==
-                              allocationType(alloc) ? (
-                              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                                <TableCell colSpan={6} className="font-semibold">
-                                  {allocationType(alloc) === 'Income'
-                                    ? 'Planned Income'
-                                    : 'Expense Envelopes'}
-                                </TableCell>
-                              </TableRow>
-                            ) : null}
-                            <TableRow>
-                              <TableCell className="font-medium">
-                                {getCategoryName(alloc.categoryId)}
-                              </TableCell>
-                              <TableCell>
-                                {editingAllocationId === alloc.id ? (
-                                  <div className="flex items-center gap-2">
-                                    <Input
-                                      type="number"
-                                      value={editingAmount}
-                                      onChange={(e) => setEditingAmount(e.target.value)}
-                                      onKeyDown={(e) => handleKeyDown(e, alloc.id)}
-                                      className="w-32 h-8"
-                                      autoFocus
-                                    />
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8 text-green-600"
-                                      onClick={() => saveAllocation(alloc.id)}
+                    )}
+                    {Object.keys(carry.changes || {}).length > 0 && (
+                      <div className="rounded border p-3">
+                        <p>Changes to {carry.sourceName} affect these balances:</p>
+                        <ul className="mt-2 space-y-1">
+                          {Object.entries(carry.changes).map(([id, amount]) => (
+                            <li key={id}>
+                              {getCategoryName(Number(id))}: {money(amount)}
+                            </li>
+                          ))}
+                        </ul>
+                        <Button
+                          className="mt-3"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void reconcile()}
+                          disabled={
+                            reconciling ||
+                            carry.sourceStatus !== 'Closed' ||
+                            selectedPeriod.status !== 'Open'
+                          }
+                        >
+                          Update carried balances
+                        </Button>
+                        {(carry.sourceStatus !== 'Closed' || selectedPeriod.status !== 'Open') && (
+                          <p className="mt-2 text-muted-foreground">
+                            Close the previous budget and reopen this one to update balances.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {carryError && (
+                      <p role="alert" className="text-destructive">
+                        {carryError}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {isLoadingAllocations && (
+                  <p className="text-muted-foreground">Loading envelopes...</p>
+                )}
+                {allocationsError && <p className="text-destructive">Error: {allocationsError}</p>}
+
+                {showAddAllocationForm ? (
+                  <div className="bg-muted/30 p-6 rounded-lg border mb-6">
+                    <h4 className="text-lg font-semibold mb-4">Add Envelope</h4>
+                    {isLoadingCategories && <p>Loading categories for form...</p>}
+                    {categoriesError && <p className="text-destructive">{categoriesError}</p>}
+                    {!isLoadingCategories && !categoriesError && (
+                      <AddBudgetAllocationForm
+                        budgetPeriodId={selectedPeriod.id}
+                        categories={categories}
+                        existingAllocations={allocations}
+                        onAllocationModified={handleAllocationModified}
+                        allocationToEdit={null}
+                        onCreateCategory={() => setIsCreateCategoryOpen(true)}
+                      />
+                    )}
+                    <Button
+                      variant="ghost"
+                      onClick={() => setShowAddAllocationForm(false)}
+                      className="mt-4"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    {!isLoadingAllocations && !allocationsError && allocations.length === 0 && (
+                      <div className="text-center py-12">
+                        <p className="text-muted-foreground mb-4">
+                          No envelopes found for this period.
+                        </p>
+                        <Button onClick={() => setShowAddAllocationForm(true)} variant="outline">
+                          Create your first envelope
+                        </Button>
+                      </div>
+                    )}
+                    {!isLoadingAllocations && !allocationsError && allocations.length > 0 && (
+                      <Table className="min-w-[620px]">
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Category / envelope</TableHead>
+                            <TableHead className="text-right">Planned</TableHead>
+                            <TableHead className="text-right">Actual</TableHead>
+                            <TableHead className="text-right">Remaining</TableHead>
+                            <TableHead className="text-right">
+                              <span className="sr-only">Actions</span>
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {displayAllocations.map((alloc, index) => {
+                            const key = groupKey(alloc);
+                            const entries = allocations.filter((item) => groupKey(item) === key);
+                            const planned = entries.reduce(
+                              (sum, item) => sum + item.allocatedAmount,
+                              0
+                            );
+                            const recorded = entries.reduce((sum, item) => sum + actual(item), 0);
+                            const income = allocationType(alloc) === 'Income';
+                            const remaining = income
+                              ? Math.max(0, alloc.allocatedAmount - actual(alloc))
+                              : alloc.allocatedAmount - actual(alloc);
+                            const carried = carry?.amounts?.[alloc.categoryId] || 0;
+                            return (
+                              <React.Fragment key={alloc.id}>
+                                {index === 0 || groupKey(displayAllocations[index - 1]) !== key ? (
+                                  <TableRow className="bg-sky-500/5 hover:bg-sky-500/5">
+                                    <TableCell className="font-bold">
+                                      <button
+                                        type="button"
+                                        className="flex items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        aria-expanded={!collapsed[key]}
+                                        onClick={() =>
+                                          setCollapsed((current) => ({
+                                            ...current,
+                                            [key]: !current[key],
+                                          }))
+                                        }
+                                      >
+                                        <span aria-hidden="true">{collapsed[key] ? '›' : '⌄'}</span>
+                                        {allocationGroup(alloc)}
+                                        <span className="text-xs font-normal text-muted-foreground">
+                                          {entries.length}{' '}
+                                          {entries.length === 1 ? 'envelope' : 'envelopes'}
+                                        </span>
+                                      </button>
+                                    </TableCell>
+                                    <TableCell className="text-right font-bold tabular-nums">
+                                      {money(planned)}
+                                    </TableCell>
+                                    <TableCell className="text-right font-bold tabular-nums">
+                                      {activity ? money(recorded) : '—'}
+                                    </TableCell>
+                                    <TableCell
+                                      className={cn(
+                                        'text-right font-bold tabular-nums',
+                                        activity && !income && planned - recorded < 0
+                                          ? 'text-rose-700 dark:text-rose-300'
+                                          : 'text-emerald-700 dark:text-emerald-400'
+                                      )}
                                     >
-                                      <Save className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8 text-red-600"
-                                      onClick={cancelEditingAllocation}
-                                    >
-                                      <X className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <div
-                                    className="flex items-center gap-2 cursor-pointer hover:bg-muted/50 p-1 rounded group"
-                                    onClick={() => startEditingAllocation(alloc)}
-                                  >
-                                    <span>${formatMoney(alloc.allocatedAmount)}</span>
-                                    <Edit2 className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                                  </div>
+                                      {activity
+                                        ? money(
+                                            income
+                                              ? Math.max(0, planned - recorded)
+                                              : planned - recorded
+                                          )
+                                        : '—'}
+                                    </TableCell>
+                                    <TableCell />
+                                  </TableRow>
+                                ) : null}
+                                {!collapsed[key] && (
+                                  <TableRow>
+                                    <TableCell className="min-w-48 py-5">
+                                      <p className="font-semibold">
+                                        {getCategoryName(alloc.categoryId)}
+                                      </p>
+                                      {carried !== 0 && (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                          Carried {money(carried)}
+                                        </p>
+                                      )}
+                                      {funding
+                                        .filter((line) => line.categoryId === alloc.categoryId)
+                                        .map((line) => (
+                                          <p
+                                            key={line.billId}
+                                            className="mt-1 text-xs text-muted-foreground"
+                                          >
+                                            {line.name} · {money(line.amount)} reserved
+                                          </p>
+                                        ))}
+                                      {funding.some(
+                                        (line) => line.categoryId === alloc.categoryId
+                                      ) && (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                          Extra spending:{' '}
+                                          {money(
+                                            alloc.allocatedAmount -
+                                              carried -
+                                              fundingTotal(funding, alloc.categoryId)
+                                          )}
+                                        </p>
+                                      )}
+                                      {activity && (
+                                        <div className="mt-3">
+                                          <BudgetProgress
+                                            planned={alloc.allocatedAmount}
+                                            actual={actual(alloc)}
+                                            income={income}
+                                            label={`${getCategoryName(alloc.categoryId)} ${income ? 'income' : 'spending'}`}
+                                          />
+                                        </div>
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="text-right tabular-nums">
+                                      {editingAllocationId === alloc.id ? (
+                                        <div className="flex items-center justify-end gap-1">
+                                          <Input
+                                            aria-label={`${income ? 'Planned income' : 'Extra spending'} for ${getCategoryName(alloc.categoryId)}`}
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            value={editingAmount}
+                                            onChange={(e) => setEditingAmount(e.target.value)}
+                                            onKeyDown={(e) => handleKeyDown(e, alloc.id)}
+                                            className="h-8 w-24 text-right"
+                                            autoFocus
+                                          />
+                                          <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-7 text-emerald-600"
+                                            aria-label="Save planned amount"
+                                            onClick={() => saveAllocation(alloc.id)}
+                                          >
+                                            <Save className="size-4" />
+                                          </Button>
+                                          <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className="size-7"
+                                            aria-label="Cancel planned amount"
+                                            onClick={cancelEditingAllocation}
+                                          >
+                                            <X className="size-4" />
+                                          </Button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          className="rounded-lg border px-3 py-2 font-medium hover:border-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                          aria-label={`Edit planned amount for ${getCategoryName(alloc.categoryId)}`}
+                                          onClick={() => startEditingAllocation(alloc)}
+                                        >
+                                          {money(alloc.allocatedAmount)}
+                                        </button>
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="text-right tabular-nums">
+                                      {activity ? money(actual(alloc)) : '—'}
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                      <span
+                                        className={cn(
+                                          'inline-block rounded-full px-3 py-1.5 font-semibold tabular-nums',
+                                          !activity
+                                            ? 'text-muted-foreground'
+                                            : remaining < 0
+                                              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                                              : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                        )}
+                                      >
+                                        {activity ? money(remaining) : '—'}
+                                      </span>
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="text-muted-foreground hover:text-destructive"
+                                        aria-label={`Delete ${getCategoryName(alloc.categoryId)} envelope`}
+                                        onClick={() => requestDeleteAllocation(alloc.id)}
+                                      >
+                                        <Trash2 className="size-4" />
+                                      </Button>
+                                    </TableCell>
+                                  </TableRow>
                                 )}
-                              </TableCell>
-                              <TableCell>
-                                {allocationType(alloc) === 'Expense'
-                                  ? money(carry?.amounts?.[alloc.categoryId] || 0)
-                                  : '—'}
-                              </TableCell>
-                              <TableCell>
-                                {activity
-                                  ? money(
-                                      (allocationType(alloc) === 'Income'
-                                        ? activity.incomeByCategory
-                                        : activity.spentByCategory)[alloc.categoryId] || 0
-                                    )
-                                  : '—'}
-                              </TableCell>
-                              <TableCell>
-                                {activity
-                                  ? money(
-                                      alloc.allocatedAmount -
-                                        ((allocationType(alloc) === 'Income'
-                                          ? activity.incomeByCategory
-                                          : activity.spentByCategory)[alloc.categoryId] || 0)
-                                    )
-                                  : '—'}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-destructive hover:text-destructive"
-                                  aria-label={`Delete ${getCategoryName(alloc.categoryId)} envelope`}
-                                  onClick={() => requestDeleteAllocation(alloc.id)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          </React.Fragment>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                  {activityError && (
-                    <p role="alert" className="mt-3 text-sm text-destructive">
-                      {activityError}
-                    </p>
-                  )}
-                  {activityWarnings.map((warning) => (
-                    <p key={warning} className="mt-3 text-sm text-muted-foreground">
-                      {warning}
-                    </p>
-                  ))}
-                </>
-              )}
-            </CardContent>
-          </Card>
+                              </React.Fragment>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    )}
+                    {activityError && (
+                      <p role="alert" className="mt-3 text-sm text-destructive">
+                        {activityError}
+                      </p>
+                    )}
+                    {activityWarnings.map((warning) => (
+                      <p key={warning} className="mt-3 text-sm text-muted-foreground">
+                        {warning}
+                      </p>
+                    ))}
+                  </>
+                )}
+              </CardContent>
+            </Card>
+            {!isLoadingAllocations && !allocationsError && (
+              <BudgetSummary
+                income={
+                  allocations.some((a) => allocationType(a) === 'Income')
+                    ? sumPlanned('Income')
+                    : (activity?.expectedScheduledIncome ?? 0)
+                }
+                expenses={sumPlanned('Expense')}
+                actualIncome={Object.values(activity?.incomeByCategory ?? {}).reduce(
+                  (sum, value) => sum + value,
+                  0
+                )}
+                actualExpenses={Object.values(activity?.spentByCategory ?? {}).reduce(
+                  (sum, value) => sum + value,
+                  0
+                )}
+                ready={!!activity}
+                reserves={funding.reduce((sum, line) => sum + line.amount, 0)}
+                groups={expenseGroups}
+                unbudgeted={Object.entries(activity?.spentByCategory ?? {})
+                  .filter(([id]) => !allocations.some((a) => a.categoryId === Number(id)))
+                  .reduce((sum, [, value]) => sum + value, 0)}
+              />
+            )}
+          </div>
         ) : (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -803,7 +1038,7 @@ const BudgetPage: React.FC<{
             <DialogTitle>Create a category</DialogTitle>
           </DialogHeader>
           <AddCategoryForm
-            categories={categories}
+            groups={categoryGroups}
             onCategoryAdded={handleCategoryCreatedFromBudget}
           />
         </DialogContent>

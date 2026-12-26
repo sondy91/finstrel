@@ -5,7 +5,7 @@
 
 import { SeedOnboarding } from '../wailsAdapter';
 import type { OnboardingData } from './onboarding';
-import { dateKey } from './planning';
+import { dateKey, errorText } from './planning';
 
 /**
  * Category mapping from wizard IDs to display names
@@ -89,8 +89,6 @@ export async function seedInitialBudget(data: OnboardingData): Promise<void> {
     console.log('Initial budget seeding complete');
   } catch (error) {
     console.error('Failed to seed initial budget:', error);
-    throw new Error(
-      `Budget seeding failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-    );
+    throw new Error(`Budget seeding failed: ${errorText(error)}`);
   }
 }

@@ -1,6 +1,12 @@
 import PracticePage from './pages/PracticePage';
 import { createPracticeSession, setPracticeSession, type PracticeSession } from './lib/practice';
-import { GetBankFeedView, GetHouseholdStatus, UnlockHousehold } from './wailsAdapter';
+import {
+  GetBankFeedView,
+  GetHouseholdStatus,
+  UnlockHousehold,
+  GetCategories,
+  GetIncomeSchedules,
+} from './wailsAdapter';
 import { type TransactionFilter } from './lib/transactionBrowser';
 import RecurringPage from './pages/CalendarPage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,8 +18,10 @@ import {
   hasCompletedOnboarding,
   hasSeededBudget,
   markBudgetSeeded,
+  clearBudgetSeeded,
 } from './lib/onboarding';
 import { seedInitialBudget } from './lib/seedBudget';
+import { errorText } from './lib/planning';
 import AccountsPage from './pages/AccountsPage';
 import BudgetPage from './pages/BudgetPage';
 import CategoriesPage from './pages/CategoriesPage';
@@ -61,15 +69,31 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
   useEffect(() => {
     let active = true;
     Promise.all([GetAccounts(), GetBudgetPeriods()])
-      .then(([accounts, periods]) => {
+      .then(async ([accounts, periods]) => {
         if (!active) return;
         const hasExistingLedger = (accounts?.length || 0) > 0 || (periods?.length || 0) > 0;
-        setMaySeedBudget(!hasExistingLedger);
+        const pendingStarter =
+          hasCompletedOnboarding() && !periods?.length && !!getOnboardingData();
+        let resumeStarter = false;
+        if (pendingStarter && (hasExistingLedger || hasSeededBudget())) {
+          const [categories, incomes] = await Promise.all([GetCategories(), GetIncomeSchedules()]);
+          if (!active) return;
+          resumeStarter = !categories?.length && !incomes?.length;
+        }
+        setMaySeedBudget(!hasExistingLedger || resumeStarter);
+        if (resumeStarter) {
+          // Manual accounts can be created inside onboarding before the starter
+          // budget commits. Their presence must not mark failed setup as done.
+          clearBudgetSeeded();
+          seedingStarted.current = false;
+          setSeedError('');
+          setSeedAttempt((attempt) => attempt + 1);
+        }
         if (hasExistingLedger) {
           setHasOnboarded(true);
           // Resuming the ledger does not require writing browser preferences.
           try {
-            markBudgetSeeded();
+            if (!resumeStarter) markBudgetSeeded();
           } catch {
             /* The ledger check also guards this session. */
           }
@@ -112,7 +136,7 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
         } catch (error) {
           console.error('Failed to seed initial budget:', error);
           setSeedError(
-            'Your starter budget and paycheck schedules could not be created. Try again or set them up manually.'
+            `Your starter budget and paycheck schedules could not be created. ${errorText(error)}. Try again or set them up manually.`
           );
         } finally {
           setIsSeeding(false);

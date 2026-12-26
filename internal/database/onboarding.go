@@ -16,6 +16,12 @@ func SeedOnboarding(period models.BudgetPeriod, categories []models.Category, in
 		return err
 	}
 	defer tx.Rollback()
+	// Reserve the SQLite writer before reading the empty-household guard. A
+	// deferred read transaction cannot safely upgrade while draft saves write.
+	// The draft is cleared only if the complete starter setup commits.
+	if _, err = tx.Exec(`DELETE FROM onboarding_draft WHERE id=1`); err != nil {
+		return err
+	}
 	var count int
 	if err = tx.QueryRow(`SELECT (SELECT COUNT(*) FROM budget_periods) + (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM income_schedules)`).Scan(&count); err != nil {
 		return err

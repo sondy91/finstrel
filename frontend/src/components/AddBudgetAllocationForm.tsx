@@ -5,7 +5,7 @@ import { Select } from '@/components/ui/select';
 import { Loader2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { models } from '../../wailsjs/go/models';
-import { AddBudgetAllocation, UpdateBudgetAllocation } from '../wailsAdapter';
+import { AddBudgetEnvelope, UpdateBudgetAllocation } from '../wailsAdapter';
 
 interface AddBudgetAllocationFormProps {
   budgetPeriodId: number;
@@ -92,7 +92,7 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
         };
         await UpdateBudgetAllocation(updatedAllocation.id, updatedAllocation.allocatedAmount);
       } else {
-        await AddBudgetAllocation(budgetPeriodId, categoryIdNum, amountNum);
+        await AddBudgetEnvelope(budgetPeriodId, categoryIdNum, amountNum);
       }
       onAllocationModified();
       if (!isEditMode) {
@@ -153,7 +153,12 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="ba-amount">Allocated Amount</Label>
+        <Label htmlFor="ba-amount">
+          {categories.find((category) => category.id === Number(selectedCategoryId))?.type ===
+          'Income'
+            ? 'Planned income'
+            : 'Extra spending'}
+        </Label>
         <Input
           id="ba-amount"
           type="number"
@@ -164,6 +169,12 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
           min="0"
           required
         />
+        {!isEditMode && (
+          <p className="text-xs text-muted-foreground">
+            Linked bill reserves are calculated for this budget’s dates and added automatically.
+            Leave zero if bills cover this envelope.
+          </p>
+        )}
       </div>
 
       <Button
@@ -180,7 +191,7 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
             : 'Adding...'
           : isEditMode
             ? 'Update Allocation'
-            : 'Add Allocation'}
+            : 'Add envelope'}
       </Button>
     </form>
   );

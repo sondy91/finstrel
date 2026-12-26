@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import WelcomePage from '../../pages/WelcomePage';
 import { ThemeProvider } from '../../components/theme/ThemeProvider';
+import { SaveOnboardingDraft } from '@/wailsAdapter';
 
 vi.mock('../../components/BankConnectionsPanel', () => ({
   default: () => <div>Bank connection controls</div>,
@@ -57,6 +58,46 @@ describe('WelcomePage', () => {
       ),
     };
   };
+
+  it('waits for pending draft writes before finishing setup', async () => {
+    localStorage.setItem(
+      'finstrel-onboarding-draft',
+      JSON.stringify({
+        step: 9,
+        withPartner: false,
+        data: {
+          accentColor: '',
+          themeMode: 'dark',
+          goals: ['budget'],
+          categories: ['groceries'],
+          defaultAmounts: {},
+        },
+        amounts: { groceries: '250' },
+        start: '2026-12-01',
+        end: '2026-12-31',
+        cadence: 'monthly',
+        paychecks: [],
+      })
+    );
+    let finishSave!: () => void;
+    vi.mocked(SaveOnboardingDraft).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        })
+    );
+    const { user, onGetStarted } = renderWelcome();
+    await user.click(await screen.findByRole('button', { name: 'Finish setup' }));
+    expect(screen.getByRole('button', { name: 'Saving setup…' })).toBeDisabled();
+    expect(onGetStarted).not.toHaveBeenCalled();
+    expect(localStorage.getItem('vestra-onboarding-complete')).toBeNull();
+    await act(async () => {
+      finishSave();
+    });
+    await waitFor(() => expect(onGetStarted).toHaveBeenCalledOnce());
+    expect(localStorage.getItem('vestra-onboarding-complete')).toBe('true');
+    expect(localStorage.getItem('finstrel-onboarding-draft')).toBeNull();
+  });
 
   it('restores the current step and entered choices after a reload', async () => {
     const first = renderWelcome();

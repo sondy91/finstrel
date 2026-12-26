@@ -14,6 +14,11 @@ import (
 // builds must not be used to forecast new non-monthly rules (they cannot read them).
 func createPlanningTables(tx *sql.Tx) error {
 	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS category_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('Income','Expense')), UNIQUE(name,type))`,
+		`CREATE TABLE IF NOT EXISTS category_group_members (category_id INTEGER PRIMARY KEY REFERENCES categories(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES category_groups(id) ON DELETE CASCADE)`,
+		`CREATE TABLE IF NOT EXISTS budget_funding_settings (id INTEGER PRIMARY KEY CHECK(id=1), round_up INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS budget_recurring_funding (period_id INTEGER NOT NULL REFERENCES budget_periods(id) ON DELETE CASCADE, bill_id INTEGER NOT NULL, category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE, name TEXT NOT NULL, cadence TEXT NOT NULL, payment_amount REAL NOT NULL, amount REAL NOT NULL, PRIMARY KEY(period_id,bill_id))`,
+		`CREATE TRIGGER IF NOT EXISTS clear_envelope_recurring_funding AFTER DELETE ON budget_allocations BEGIN DELETE FROM budget_recurring_funding WHERE period_id=OLD.budget_period_id AND category_id=OLD.category_id; END`,
 		`CREATE TABLE IF NOT EXISTS onboarding_draft (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS bank_account_labels (item_id TEXT NOT NULL, account_id TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(item_id, account_id))`,
 		`CREATE TABLE IF NOT EXISTS bill_recurrences (bill_id INTEGER PRIMARY KEY REFERENCES bills(id) ON DELETE CASCADE, rule TEXT NOT NULL)`,

@@ -57,3 +57,16 @@ it('creates the initial budget with calendar dates through the last day of the m
     []
   );
 });
+
+it('preserves native string errors so setup failures explain their cause', async () => {
+  vi.mocked(SeedOnboarding).mockRejectedValueOnce('database is locked');
+  await expect(
+    seedInitialBudget({
+      accentColor: '',
+      themeMode: 'dark',
+      goals: [],
+      categories: ['groceries'],
+      defaultAmounts: {},
+    })
+  ).rejects.toThrow('Budget seeding failed: database is locked');
+});

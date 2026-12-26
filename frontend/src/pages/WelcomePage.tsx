@@ -199,6 +199,7 @@ function WelcomeWizard({
     { name: string; amount: string; cadence: string; anchorDate: string; secondDay: string }[]
   >(draft?.paychecks ?? []);
   const [expandedPaycheck, setExpandedPaycheck] = useState<number | null>(null);
+  const [isFinishing, setIsFinishing] = useState(false);
 
   useEffect(() => {
     try {
@@ -320,8 +321,8 @@ function WelcomeWizard({
     return true;
   };
 
-  const handleNext = () => {
-    if (!canProceed()) {
+  const handleNext = async () => {
+    if (isFinishing || !canProceed()) {
       return;
     }
     if (currentStep < steps.length) {
@@ -345,15 +346,22 @@ function WelcomeWizard({
           })
         ),
       };
-      saveOnboardingData(completedData);
-      localStorage.removeItem(DRAFT_KEY);
-      pendingSave = pendingSave.catch(() => {}).then(() => SaveOnboardingDraft(''));
-      void pendingSave.catch((error) => console.error('Failed to clear onboarding draft:', error));
-      onGetStarted();
+      setIsFinishing(true);
+      try {
+        // Finish queued draft writes before starter creation begins. The native
+        // starter transaction clears its draft atomically after setup succeeds.
+        await pendingSave.catch(() => {});
+        saveOnboardingData(completedData);
+        localStorage.removeItem(DRAFT_KEY);
+        onGetStarted();
+      } finally {
+        setIsFinishing(false);
+      }
     }
   };
 
   const handleBack = () => {
+    if (isFinishing) return;
     if (currentStep > 1) {
       setCurrentStep((prev) => prev - 1);
     }
@@ -937,9 +945,13 @@ function WelcomeWizard({
                       <Button
                         onClick={handleNext}
                         className="min-w-[120px]"
-                        disabled={!canProceed()}
+                        disabled={isFinishing || !canProceed()}
                       >
-                        {currentStep === steps.length ? 'Finish setup' : 'Continue'}
+                        {isFinishing
+                          ? 'Saving setup…'
+                          : currentStep === steps.length
+                            ? 'Finish setup'
+                            : 'Continue'}
                       </Button>
                     </>
                   )}
