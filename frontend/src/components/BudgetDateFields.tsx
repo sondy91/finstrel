@@ -91,8 +91,8 @@ export default function BudgetDateFields({
       )}
       {showHint && (
         <p className="text-xs text-muted-foreground">
-          Paychecks and bills follow their own schedules in Recurring. Category defaults are copied
-          in full for each new budget, so review them if you change the budget length.
+          Paychecks and bills follow their Recurring schedules. Defaults copy in full to each
+          budget; review them if the period length changes.
         </p>
       )}
     </div>

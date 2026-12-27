@@ -143,12 +143,9 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
           ))}
         </Select>
         {!isEditMode && (
-          <div className="flex items-center justify-between gap-3 rounded-md bg-muted/50 px-3 py-2 text-sm">
-            <span className="text-muted-foreground">Don’t see the category you need?</span>
-            <Button type="button" variant="link" className="h-auto p-0" onClick={onCreateCategory}>
-              Create a category
-            </Button>
-          </div>
+          <Button type="button" variant="link" className="h-auto p-0" onClick={onCreateCategory}>
+            Create category
+          </Button>
         )}
       </div>
 
@@ -171,8 +168,8 @@ const AddBudgetAllocationForm: React.FC<AddBudgetAllocationFormProps> = ({
         />
         {!isEditMode && (
           <p className="text-xs text-muted-foreground">
-            Linked bill reserves are calculated for this budget’s dates and added automatically.
-            Leave zero if bills cover this envelope.
+            Bill reserves for this period are added automatically. Leave extra spending at $0 if the
+            bills cover it.
           </p>
         )}
       </div>

@@ -58,7 +58,8 @@ export default function CategoryGroupForm({
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">Categories in this group</legend>
         <p className="text-xs text-muted-foreground">
-          Each category belongs to one group. Selecting it here moves it from its current group.
+          Each category can belong to one group. Selecting it moves it here without changing its
+          transactions or funded envelopes.
         </p>
         <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border p-3">
           {categories

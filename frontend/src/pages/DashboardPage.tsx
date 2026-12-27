@@ -8,11 +8,17 @@ import { cn, formatMoney } from '@/lib/utils';
 import { GetBudgetPeriods, GetCashFlowSummary } from '@/wailsAdapter';
 import { readBudgetActivity, type BudgetActivityRow } from '@/lib/budgetActivity';
 import { models } from '../../wailsjs/go/models';
+import type { TransactionFilter } from '@/lib/transactionBrowser';
 
 type Destination = 'Budgets' | 'Recurring' | 'Accounts' | 'Reports';
 type Read<T> = { status: 'loading' | 'error' } | { status: 'ready'; data: T };
 type Envelope = BudgetActivityRow;
-type Budget = { period: models.BudgetPeriod; envelopes: Envelope[]; warnings: string[] };
+type Budget = {
+  period: models.BudgetPeriod;
+  envelopes: Envelope[];
+  warnings: string[];
+  needsBankReview: boolean;
+};
 const loading = { status: 'loading' } as const;
 const failed = { status: 'error' } as const;
 
@@ -37,7 +43,7 @@ async function readBudget(): Promise<Budget | null> {
     )[0];
   if (!period) return null;
 
-  const { rows, warnings } = await readBudgetActivity(period.id);
+  const { rows, warnings, needsBankReview } = await readBudgetActivity(period.id);
   const envelopes = rows
     .filter((row) => row.allocated)
     .sort((a, b) => {
@@ -45,7 +51,7 @@ async function readBudget(): Promise<Budget | null> {
       const overB = Math.max(0, b.spent - b.planned);
       return overB - overA || usage(b) - usage(a) || a.name.localeCompare(b.name);
     });
-  return { period, envelopes, warnings };
+  return { period, envelopes, warnings, needsBankReview };
 }
 
 function usage({ planned, spent }: Envelope) {
@@ -54,8 +60,10 @@ function usage({ planned, spent }: Envelope) {
 
 export default function DashboardPage({
   onNavigate,
+  onBrowseTransactions,
 }: {
   onNavigate?: (view: Destination) => void;
+  onBrowseTransactions?: (filter: TransactionFilter) => void;
 }) {
   const [forecast, setForecast] = useState<Read<models.CashFlowSummary>>(loading);
   const [budget, setBudget] = useState<Read<Budget | null>>(loading);
@@ -154,7 +162,7 @@ export default function DashboardPage({
             )}
           </div>
           {budget.status === 'ready' ? (
-            <EnvelopePanel budget={budget.data} />
+            <EnvelopePanel budget={budget.data} onBrowseTransactions={onBrowseTransactions} />
           ) : (
             <PanelState
               state={budget.status}
@@ -244,19 +252,25 @@ function PaydayPanel({
       </div>
       <div className="px-5 py-4 sm:px-6">
         {canProject && (
-          <dl className="space-y-2.5 text-sm">
-            <Amount label="Cash available" value={summary.cashAvailable} />
-            {!!summary.incomeBeforeNextPaycheck && (
-              <Amount label="Income before next payday" value={summary.incomeBeforeNextPaycheck} />
-            )}
-            <Amount label="Scheduled bills" value={-summary.upcomingBills} />
-            <Amount
-              label="Remaining expense envelopes"
-              value={-summary.flexibleSpendingRemaining}
-            />
-            <Amount label="Projected balance" value={summary.projectedBalance} strong />
-            <Amount label="Desired cash buffer" value={-summary.desiredCashBuffer} />
-          </dl>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">How calculated</summary>
+            <dl className="mt-3 space-y-2.5 text-sm">
+              <Amount label="Cash available" value={summary.cashAvailable} />
+              {!!summary.incomeBeforeNextPaycheck && (
+                <Amount
+                  label="Income before next payday"
+                  value={summary.incomeBeforeNextPaycheck}
+                />
+              )}
+              <Amount label="Scheduled bills beyond envelopes" value={-summary.upcomingBills} />
+              <Amount
+                label="Remaining expense envelopes"
+                value={-summary.flexibleSpendingRemaining}
+              />
+              <Amount label="Projected balance" value={summary.projectedBalance} strong />
+              <Amount label="Desired cash buffer" value={-summary.desiredCashBuffer} />
+            </dl>
+          </details>
         )}
         <p
           className={cn(
@@ -264,7 +278,9 @@ function PaydayPanel({
             canProject && 'mt-4 border-t pt-3'
           )}
         >
-          Cash available uses the manual accounts you’ve included in cash flow.
+          Cash available includes only manual accounts marked for cash flow. Linked bank balances
+          are not included, so this forecast may be incomplete. After recording a transaction, mark
+          its scheduled occurrence paid or received in Recurring.
         </p>
         {onAccounts && (
           <Button variant="link" className="mt-1 h-auto px-0 py-1" onClick={onAccounts}>
@@ -319,7 +335,13 @@ function PanelState({
   );
 }
 
-function EnvelopePanel({ budget }: { budget: Budget | null }) {
+function EnvelopePanel({
+  budget,
+  onBrowseTransactions,
+}: {
+  budget: Budget | null;
+  onBrowseTransactions?: (filter: TransactionFilter) => void;
+}) {
   const [showAll, setShowAll] = useState(false);
   if (!budget)
     return (
@@ -327,7 +349,7 @@ function EnvelopePanel({ budget }: { budget: Budget | null }) {
         There’s no open budget for today.
       </p>
     );
-  const { envelopes, warnings } = budget;
+  const { envelopes, warnings, needsBankReview, period } = budget;
   const over = envelopes.filter(({ spent, planned }) => spent > planned).length;
   return (
     <>
@@ -406,6 +428,22 @@ function EnvelopePanel({ budget }: { budget: Budget | null }) {
               <li key={warning}>{warning}</li>
             ))}
           </ul>
+          {needsBankReview && onBrowseTransactions && (
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() =>
+                onBrowseTransactions({
+                  source: 'connected',
+                  from: String(period.startDate).slice(0, 10),
+                  to: String(period.endDate).slice(0, 10),
+                  unresolvedOnly: true,
+                })
+              }
+            >
+              Review unresolved transactions
+            </Button>
+          )}
         </div>
       )}
     </>

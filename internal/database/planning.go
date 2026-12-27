@@ -14,6 +14,8 @@ import (
 // builds must not be used to forecast new non-monthly rules (they cannot read them).
 func createPlanningTables(tx *sql.Tx) error {
 	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS settled_occurrences (kind TEXT NOT NULL CHECK(kind IN ('income','bill')), source_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(kind,source_id,date))`,
+		`CREATE TRIGGER IF NOT EXISTS remove_bill_settlements AFTER DELETE ON bills BEGIN DELETE FROM settled_occurrences WHERE kind='bill' AND source_id=OLD.id; END`,
 		`CREATE TABLE IF NOT EXISTS category_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('Income','Expense')), UNIQUE(name,type))`,
 		`CREATE TABLE IF NOT EXISTS category_group_members (category_id INTEGER PRIMARY KEY REFERENCES categories(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES category_groups(id) ON DELETE CASCADE)`,
 		`CREATE TABLE IF NOT EXISTS budget_funding_settings (id INTEGER PRIMARY KEY CHECK(id=1), round_up INTEGER NOT NULL DEFAULT 0)`,
@@ -23,6 +25,7 @@ func createPlanningTables(tx *sql.Tx) error {
 		`CREATE TABLE IF NOT EXISTS bank_account_labels (item_id TEXT NOT NULL, account_id TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(item_id, account_id))`,
 		`CREATE TABLE IF NOT EXISTS bill_recurrences (bill_id INTEGER PRIMARY KEY REFERENCES bills(id) ON DELETE CASCADE, rule TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS income_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, amount REAL NOT NULL CHECK(amount>=0), active INTEGER NOT NULL DEFAULT 1, rule TEXT NOT NULL)`,
+		`CREATE TRIGGER IF NOT EXISTS remove_income_settlements AFTER DELETE ON income_schedules BEGIN DELETE FROM settled_occurrences WHERE kind='income' AND source_id=OLD.id; END`,
 		`CREATE TABLE IF NOT EXISTS income_schedule_categories (schedule_id INTEGER PRIMARY KEY REFERENCES income_schedules(id) ON DELETE CASCADE, category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT)`,
 		`CREATE TABLE IF NOT EXISTS budget_handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_period_id INTEGER NOT NULL UNIQUE REFERENCES budget_periods(id), target_period_id INTEGER NOT NULL UNIQUE REFERENCES budget_periods(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS budget_carry_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, handoff_id INTEGER NOT NULL REFERENCES budget_handoffs(id), category_id INTEGER NOT NULL REFERENCES categories(id), amount REAL NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -147,6 +150,10 @@ func SaveIncomeSchedule(i models.IncomeSchedule) (models.IncomeSchedule, error) 
 
 func GetPlanningCalendar(from, to string) ([]models.CalendarEvent, error) {
 	events := []models.CalendarEvent{}
+	settled, err := settledOccurrences()
+	if err != nil {
+		return nil, err
+	}
 	incomes, err := GetIncomeSchedules()
 	if err != nil {
 		return nil, err
@@ -164,7 +171,7 @@ func GetPlanningCalendar(from, to string) ([]models.CalendarEvent, error) {
 			return nil, e
 		}
 		for _, d := range dates {
-			events = append(events, models.CalendarEvent{Date: d, Kind: "income", SourceID: i.ID, Name: i.Name, Amount: i.Amount})
+			events = append(events, models.CalendarEvent{Date: d, Kind: "income", SourceID: i.ID, Name: i.Name, Amount: i.Amount, Settled: settled[occurrenceKey("income", i.ID, d)]})
 		}
 	}
 	for _, b := range bills {
@@ -176,7 +183,7 @@ func GetPlanningCalendar(from, to string) ([]models.CalendarEvent, error) {
 			return nil, e
 		}
 		for _, d := range dates {
-			events = append(events, models.CalendarEvent{Date: d, Kind: "bill", SourceID: b.ID, Name: b.Name, Amount: -b.Amount})
+			events = append(events, models.CalendarEvent{Date: d, Kind: "bill", SourceID: b.ID, Name: b.Name, Amount: -b.Amount, Settled: settled[occurrenceKey("bill", b.ID, d)]})
 		}
 	}
 	periods, err := GetBudgetPeriods()
@@ -201,4 +208,82 @@ func GetPlanningCalendar(from, to string) ([]models.CalendarEvent, error) {
 		return events[i].Date < events[j].Date
 	})
 	return events, nil
+}
+
+func occurrenceKey(kind string, id int64, date string) string {
+	return fmt.Sprintf("%s:%d:%s", kind, id, date)
+}
+
+func settledOccurrences() (map[string]bool, error) {
+	rows, err := GetDB().Query(`SELECT kind, source_id, date FROM settled_occurrences`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string]bool{}
+	for rows.Next() {
+		var kind, date string
+		var id int64
+		if err := rows.Scan(&kind, &id, &date); err != nil {
+			return nil, err
+		}
+		result[occurrenceKey(kind, id, date)] = true
+	}
+	return result, rows.Err()
+}
+
+// SetOccurrenceSettled marks an expected event without creating a ledger entry.
+func SetOccurrenceSettled(kind string, id int64, date string, settled bool) error {
+	if _, err := time.Parse(schedule.Layout, date); err != nil || id <= 0 {
+		return fmt.Errorf("invalid occurrence")
+	}
+	var rule schedule.Rule
+	if kind == "bill" {
+		bills, err := GetBills()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, b := range bills {
+			if b.ID == id {
+				rule = b.Schedule
+				found = true
+				break
+			}
+		}
+		if !found {
+			return sql.ErrNoRows
+		}
+	} else if kind == "income" {
+		incomes, err := GetIncomeSchedules()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, i := range incomes {
+			if i.ID == id {
+				rule = i.Schedule
+				found = true
+				break
+			}
+		}
+		if !found {
+			return sql.ErrNoRows
+		}
+	} else {
+		return fmt.Errorf("invalid occurrence kind")
+	}
+	dates, err := schedule.Dates(rule, date, date)
+	if err != nil {
+		return err
+	}
+	if len(dates) != 1 {
+		return fmt.Errorf("date is not an occurrence of this schedule")
+	}
+	if settled {
+		_, err = GetDB().Exec(`INSERT OR IGNORE INTO settled_occurrences(kind,source_id,date) VALUES(?,?,?)`, kind, id, date)
+	} else {
+		_, err = GetDB().Exec(`DELETE FROM settled_occurrences WHERE kind=? AND source_id=? AND date=?`, kind, id, date)
+	}
+	return err
 }

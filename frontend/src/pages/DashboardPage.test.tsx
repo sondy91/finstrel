@@ -37,7 +37,7 @@ it('shows combined spending and flags transactions needing review', async () => 
   render(<DashboardPage />);
   expect(await screen.findByText('$35.00 / $100.00')).toBeInTheDocument();
   expect(screen.getByText('2 bank transactions need a category')).toBeInTheDocument();
-  expect(screen.getByText('1 non-USD transaction excluded')).toBeInTheDocument();
+  expect(screen.getByText('1 unconverted transaction excluded')).toBeInTheDocument();
   expect(screen.getByText('Manual and bank transactions may overlap')).toBeInTheDocument();
 });
 
@@ -77,4 +77,18 @@ it('keeps the budget visible when the forecast fails', async () => {
   expect(await screen.findByText('$35.00 / $100.00')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Add your next payday')).toBeInTheDocument();
+});
+
+it('opens the current period unresolved transactions from its warning', async () => {
+  const browse = vi.fn();
+  render(<DashboardPage onBrowseTransactions={browse} />);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Review unresolved transactions' })
+  );
+  expect(browse).toHaveBeenCalledWith({
+    source: 'connected',
+    from: '2020-01-01',
+    to: '2099-12-31',
+    unresolvedOnly: true,
+  });
 });

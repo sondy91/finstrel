@@ -31,6 +31,7 @@ import {
   GetPlanningCalendar,
   SaveBillSchedule,
   SaveIncomeSchedule,
+  SetOccurrenceSettled,
 } from '@/wailsAdapter';
 import {
   CalendarEvent,
@@ -258,6 +259,29 @@ export default function RecurringPage() {
         ? 'Active'
         : 'Paused';
   const paused = schedules.filter(({ entry }) => status(entry) === 'Paused');
+  const markOccurrence = async (event: CalendarEvent) => {
+    setBusy(true);
+    setError('');
+    try {
+      await SetOccurrenceSettled(event.kind, event.sourceId, event.date, !event.settled);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const occurrenceAction = (event: CalendarEvent) => (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy || loading}
+      onClick={() => void markOccurrence(event)}
+      aria-label={`${event.settled ? 'Undo' : event.kind === 'income' ? 'Mark received' : 'Mark paid'} ${event.name} on ${dayLabel(event.date)}`}
+    >
+      {event.settled ? 'Undo' : event.kind === 'income' ? 'Mark received' : 'Mark paid'}
+    </Button>
+  );
   const actions = ({ kind, entry }: Draft, date?: string) => {
     const name = date ? `${entry.name} on ${dayLabel(date)}` : entry.name;
     const toggleLabel = `${entry.active ? 'Pause' : 'Resume'} ${name}`;
@@ -397,7 +421,7 @@ export default function RecurringPage() {
                 ? 'Loading…'
                 : error
                   ? 'Schedule totals unavailable'
-                  : `Expected income $${formatMoney(events.filter((e) => e.kind === 'income').reduce((a, e) => a + e.amount, 0))} · Bills due $${formatMoney(Math.abs(events.filter((e) => e.kind === 'bill').reduce((a, e) => a + e.amount, 0)))}`}
+                  : `Expected income $${formatMoney(events.filter((e) => e.kind === 'income' && !e.settled).reduce((a, e) => a + e.amount, 0))} · Bills due $${formatMoney(Math.abs(events.filter((e) => e.kind === 'bill' && !e.settled).reduce((a, e) => a + e.amount, 0)))}`}
             </p>
           </div>
           {view === 'upcoming' ? (
@@ -423,6 +447,7 @@ export default function RecurringPage() {
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {event.kind === 'income' ? 'Income' : 'Bill or payment plan'}
+                              {event.settled ? ' · Settled' : ''}
                             </p>
                           </div>
                           <strong
@@ -433,6 +458,7 @@ export default function RecurringPage() {
                           </strong>
                           {item && (
                             <div className="col-start-2 row-start-1 justify-self-end sm:col-start-4">
+                              {occurrenceAction(event)}
                               {actions(item, event.date)}
                             </div>
                           )}
@@ -542,6 +568,7 @@ export default function RecurringPage() {
                             <ScheduleDot kind={e.kind} color={item?.entry.schedule.color} />
                             <span className="mx-2 text-xs text-muted-foreground">{e.kind}</span>
                             {e.name}
+                            {e.settled ? ' · Settled' : ''}
                           </span>
                           <div className="flex items-center gap-2">
                             <strong>
@@ -549,6 +576,7 @@ export default function RecurringPage() {
                                 ? `${e.amount > 0 ? '+' : '−'}$${formatMoney(Math.abs(e.amount))}`
                                 : ''}
                             </strong>
+                            {item && occurrenceAction(e)}
                             {item && actions(item)}
                           </div>
                         </li>
@@ -560,17 +588,14 @@ export default function RecurringPage() {
             </>
           )}
           <p className="text-xs text-muted-foreground">
-            Scheduled amounts are expected. They don’t post transactions or change account balances.
+            Record the transaction first. Marking paid or received updates the forecast only—not
+            transactions or account balances.
           </p>
         </section>
       )}
       {view === 'schedules' && (
         <section className="rounded-xl border bg-card p-4 sm:p-5" aria-label="All schedules">
           <h2 className="mb-3 text-xl font-semibold">All schedules</h2>
-          <p className="mb-4 text-sm text-muted-foreground">
-            Every 2 weeks means a fixed 14-day cycle. Twice a month uses two dates and can have
-            different gaps. A last occurrence date stops a finite payment plan.
-          </p>
           {!incomes.length && !bills.length && !loading && (
             <p>Add one income schedule for each earner, then add your bills and payment plans.</p>
           )}
@@ -652,8 +677,7 @@ export default function RecurringPage() {
               {draft?.kind === 'income' ? 'income schedule' : 'bill or payment plan'}
             </DialogTitle>
             <DialogDescription>
-              Choose the amount and exact recurrence. This schedules expected events without posting
-              transactions.
+              Schedules expected income or bills; it does not post transactions.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -702,6 +726,10 @@ export default function RecurringPage() {
                     </option>
                   ))}
                 </Select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Every 2 weeks is a fixed 14-day cycle. Twice a month uses two dates with varying
+                  gaps.
+                </p>
               </div>
               <div>
                 <Label htmlFor="schedule-color">Calendar color</Label>
@@ -731,8 +759,8 @@ export default function RecurringPage() {
                   onChange={(e) => patchRule({ anchorDate: e.target.value })}
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Use a known payday or payment due date. Monthly dates keep their original day,
-                  clamped to month end when needed.
+                  Use a known {draft.kind === 'income' ? 'payday' : 'payment due date'}. Monthly
+                  dates keep their original day, clamped to month end when needed.
                 </p>
               </div>
               {draft.entry.schedule.cadence === 'semimonthly' && (
@@ -753,6 +781,11 @@ export default function RecurringPage() {
               )}
               <div>
                 <Label htmlFor="schedule-end">Last occurrence date (optional)</Label>
+                <p className="text-xs text-muted-foreground">
+                  {draft.entry.schedule.endDate
+                    ? 'The schedule ends on this date.'
+                    : 'No end date selected. Set one for a finite plan.'}
+                </p>
                 <Input
                   id="schedule-end"
                   type="date"

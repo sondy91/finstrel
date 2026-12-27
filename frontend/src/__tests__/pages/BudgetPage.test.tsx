@@ -95,6 +95,69 @@ describe('BudgetPage', () => {
     expect(screen.queryByText(/No budget periods found/i)).not.toBeInTheDocument();
   });
 
+  it('proposes a valid next period for a two-week budget', async () => {
+    vi.mocked(Adapter.GetBudgetPeriods).mockResolvedValue([
+      {
+        id: 1,
+        name: 'Two weeks',
+        startDate: '2026-12-12',
+        endDate: '2026-12-25',
+        status: 'Closed',
+      },
+    ] as any);
+    const user = userEvent.setup();
+    render(<BudgetPage />);
+    await user.click(await screen.findByText('Two weeks'));
+    await user.click(await screen.findByRole('button', { name: 'Start next period' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Budget period length')).toHaveValue('custom');
+    expect(within(dialog).getByLabelText('Start Date')).toHaveValue('2026-12-26');
+    expect(within(dialog).getByLabelText('End Date')).toHaveValue('2027-01-08');
+  });
+
+  it('opens the current budget by default', async () => {
+    vi.mocked(Adapter.GetBudgetPeriods).mockResolvedValue([
+      {
+        id: 9,
+        name: 'Current plan',
+        startDate: '2000-01-01',
+        endDate: '2099-12-31',
+        status: 'Open',
+      },
+    ] as any);
+    render(<BudgetPage />);
+    expect(await screen.findByText('Groceries')).toBeInTheDocument();
+    expect(Adapter.GetBudgetAllocationsByBudgetPeriodID).toHaveBeenCalledWith(9);
+  });
+
+  it('links a blocked rollover to the source period unresolved transactions', async () => {
+    vi.mocked(Adapter.StartNextBudget).mockRejectedValue(
+      'categorize or exclude unbudgeted bank transactions before carrying balances: 2 uncategorized; 1 unconverted. Counts may overlap'
+    );
+    const browse = vi.fn();
+    const user = userEvent.setup();
+    render(<BudgetPage onBrowseTransactions={browse} />);
+    await user.click(await screen.findByText('August 2025'));
+    await user.click(await screen.findByRole('button', { name: 'Start next period' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('New period name'), 'September');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close current and start next period' })
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '2 uncategorized; 1 unconverted'
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Review unresolved transactions' })
+    );
+    expect(browse).toHaveBeenCalledWith({
+      source: 'connected',
+      from: '2025-08-01',
+      to: '2025-08-31',
+      unresolvedOnly: true,
+    });
+  });
+
   it('shows allocations when a budget period is selected', async () => {
     render(<BudgetPage />);
 
@@ -108,6 +171,31 @@ describe('BudgetPage', () => {
       expect(screen.getAllByText('$500.00').length).toBeGreaterThan(0);
       expect(Adapter.GetBudgetAllocationsByBudgetPeriodID).toHaveBeenCalledWith(1);
     });
+  });
+
+  it('includes only carry present in the selected expense envelopes', async () => {
+    vi.mocked(Adapter.GetBudgetReview).mockResolvedValue({
+      spentByCategory: {},
+      incomeByCategory: {},
+      expectedScheduledIncome: 1000,
+    });
+    vi.mocked(Adapter.GetCarryStatus).mockResolvedValue({
+      sourceId: 2,
+      sourceName: 'Previous',
+      sourceStatus: 'Closed',
+      amounts: { 1: 100, 99: 900 },
+      changes: {},
+      reviewError: '',
+    });
+    render(<BudgetPage />);
+    await userEvent.click(await screen.findByText('August 2025'));
+    const summary = await screen.findByRole('complementary', { name: 'Budget summary' });
+    await waitFor(() =>
+      expect(within(summary).getByText('Carried balance included').parentElement).toHaveTextContent(
+        '$100.00'
+      )
+    );
+    expect(within(summary).getByText('$600.00')).toBeInTheDocument();
   });
 
   it('shows categorized spending and income against each envelope', async () => {

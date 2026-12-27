@@ -23,8 +23,7 @@ export default function SavedStatementReviews() {
         <DialogHeader>
           <DialogTitle>Saved statement reviews</DialogTitle>
           <DialogDescription>
-            Saved reviews record your statement and matches for reference. They are separate from
-            posted transactions.
+            Saved statements and matches are for reference, separate from posted transactions.
           </DialogDescription>
         </DialogHeader>
         <ReviewBrowser />

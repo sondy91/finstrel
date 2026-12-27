@@ -31,8 +31,8 @@ export default function ScheduledActivityPreview({
           setEvents(
             entries
               .filter(
-                ({ kind, date }) =>
-                  (kind === 'income' || kind === 'bill') && date >= from && date <= end
+                ({ kind, date, settled }) =>
+                  !settled && (kind === 'income' || kind === 'bill') && date >= from && date <= end
               )
               .sort((a, b) => a.date.localeCompare(b.date))
           );

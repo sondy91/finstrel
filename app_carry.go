@@ -14,7 +14,7 @@ func carryBalances(periodID int64, review models.BudgetReview) (map[int64]float6
 		return nil, fmt.Errorf("bank history is unavailable; try again before carrying balances")
 	}
 	if review.UncategorizedCount > 0 || review.UnsupportedCurrencyCount > 0 {
-		return nil, fmt.Errorf("categorize or exclude unbudgeted bank transactions before carrying balances")
+		return nil, fmt.Errorf("categorize or exclude unbudgeted bank transactions before carrying balances: %d uncategorized; %d unconverted. Counts may overlap", review.UncategorizedCount, review.UnsupportedCurrencyCount)
 	}
 	allocations, err := database.GetBudgetAllocationsByBudgetPeriodID(periodID)
 	if err != nil {

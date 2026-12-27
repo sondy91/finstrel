@@ -72,21 +72,22 @@ const AddBudgetPeriodForm: React.FC<AddBudgetPeriodFormProps> = ({ onBudgetPerio
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g., January 2024"
+          placeholder="e.g., January budget"
           required
         />
       </div>
 
-      <BudgetDateFields prefix="bp" start={startDate} end={endDate} onStart={setStartDate} onEnd={setEndDate} />
+      <BudgetDateFields
+        prefix="bp"
+        start={startDate}
+        end={endDate}
+        onStart={setStartDate}
+        onEnd={setEndDate}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="bp-status">Status</Label>
-        <Select
-          id="bp-status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          required
-        >
+        <Select id="bp-status" value={status} onChange={(e) => setStatus(e.target.value)} required>
           <option value="Open">Open</option>
           <option value="Closed">Closed</option>
           <option value="Archived">Archived</option>

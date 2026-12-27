@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1188,6 +1189,10 @@ func GetCashFlowSummary(now time.Time) (models.CashFlowSummary, error) {
 	if err != nil {
 		return models.CashFlowSummary{}, err
 	}
+	settled, err := settledOccurrences()
+	if err != nil {
+		return models.CashFlowSummary{}, err
+	}
 	todayString := now.Format(schedule.Layout)
 	var nextIncome string
 	hasActiveIncome := false
@@ -1200,8 +1205,11 @@ func GetCashFlowSummary(now time.Time) (models.CashFlowSummary, error) {
 		if e != nil {
 			return models.CashFlowSummary{}, e
 		}
-		if len(dates) > 0 && (nextIncome == "" || dates[0] < nextIncome) {
-			nextIncome = dates[0]
+		for _, date := range dates {
+			if !settled[occurrenceKey("income", income.ID, date)] && (nextIncome == "" || date < nextIncome) {
+				nextIncome = date
+				break
+			}
 		}
 	}
 	if hasActiveIncome {
@@ -1235,6 +1243,7 @@ func GetCashFlowSummary(now time.Time) (models.CashFlowSummary, error) {
 	if err != nil {
 		return summary, err
 	}
+	billsByCategory := map[int64]float64{}
 	for _, bill := range bills {
 		if !bill.Active {
 			continue
@@ -1243,7 +1252,11 @@ func GetCashFlowSummary(now time.Time) (models.CashFlowSummary, error) {
 		if e != nil {
 			return summary, e
 		}
-		summary.UpcomingBills += float64(len(dates)) * bill.Amount
+		for _, date := range dates {
+			if !settled[occurrenceKey("bill", bill.ID, date)] {
+				billsByCategory[bill.CategoryID] += bill.Amount
+			}
+		}
 	}
 
 	// Use only the current open budget period. Budget periods remain planning
@@ -1255,21 +1268,37 @@ func GetCashFlowSummary(now time.Time) (models.CashFlowSummary, error) {
 	if err != nil && err != sql.ErrNoRows {
 		return summary, err
 	}
+	remainingByCategory := map[int64]float64{}
 	if err == nil {
-		var remaining float64
-		err = GetDB().QueryRow(`SELECT COALESCE(SUM(MAX(ba.allocated_amount - COALESCE(spent.amount, 0), 0)), 0)
+		rows, e := GetDB().Query(`SELECT ba.category_id, MAX(ba.allocated_amount - COALESCE(spent.amount, 0), 0)
 			FROM budget_allocations ba
 			JOIN categories c ON c.id = ba.category_id AND c.type = 'Expense'
 			LEFT JOIN (
 				SELECT category_id, SUM(ABS(amount)) amount FROM transactions
 				WHERE type = 'Expense' AND date(date) >= date(?) AND date(date) <= date(?) GROUP BY category_id
 			) spent ON spent.category_id = ba.category_id
-			WHERE ba.budget_period_id = ?`, start, end, periodID).Scan(&remaining)
-		if err != nil {
-			return summary, err
+			WHERE ba.budget_period_id = ?`, start, end, periodID)
+		if e != nil {
+			return summary, e
 		}
-		summary.FlexibleSpendingRemaining = remaining
+		for rows.Next() {
+			var id int64
+			var amount float64
+			if e = rows.Scan(&id, &amount); e != nil {
+				rows.Close()
+				return summary, e
+			}
+			remainingByCategory[id] += amount
+			summary.FlexibleSpendingRemaining += amount
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			return summary, e
+		}
 	}
+	summary.UpcomingBills = UncoveredBills(billsByCategory, remainingByCategory)
+
 	summary.ProjectedBalance = summary.CashAvailable + summary.IncomeBeforeNextPaycheck - summary.UpcomingBills - summary.FlexibleSpendingRemaining
 	summary.SafeToSpend = summary.ProjectedBalance - summary.DesiredCashBuffer
 	switch {
@@ -1338,4 +1367,41 @@ func ClearAllData() error {
 
 	log.Println("All data cleared successfully")
 	return tx.Commit()
+}
+
+// UncoveredBills counts only scheduled obligations beyond their category envelopes.
+func UncoveredBills(bills, remaining map[int64]float64) float64 {
+	var total float64
+	for category, amount := range bills {
+		total += math.Max(amount-remaining[category], 0)
+	}
+	return total
+}
+
+// ScheduledBillsByCategory returns expected bill amounts through the next payday.
+func ScheduledBillsByCategory(now, payday time.Time) (map[int64]float64, error) {
+	bills, err := GetBills()
+	if err != nil {
+		return nil, err
+	}
+	result := map[int64]float64{}
+	settled, err := settledOccurrences()
+	if err != nil {
+		return nil, err
+	}
+	for _, bill := range bills {
+		if !bill.Active {
+			continue
+		}
+		dates, err := schedule.Dates(bill.Schedule, now.Format(schedule.Layout), payday.Format(schedule.Layout))
+		if err != nil {
+			return nil, err
+		}
+		for _, date := range dates {
+			if !settled[occurrenceKey("bill", bill.ID, date)] {
+				result[bill.CategoryID] += bill.Amount
+			}
+		}
+	}
+	return result, nil
 }

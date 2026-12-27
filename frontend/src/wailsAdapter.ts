@@ -1,4 +1,3 @@
-import { getPracticeSession } from './lib/practice';
 import type { CategoryGroup, RecurringFunding } from './lib/budgetFunding';
 // A thin adapter over Wails-generated functions that also falls back to window.go.main.App
 // This stabilizes imports in tests and in environments where the generated module may not be ready.
@@ -11,8 +10,6 @@ import * as WailsApp from '../wailsjs/go/main/App';
 const call =
   (fnName: string) =>
   async (...args: any[]) => {
-    const practice = getPracticeSession();
-    if (practice) return await practice.call(fnName, args);
     const winApp = (globalThis as any)?.go?.main?.App;
     if (winApp && typeof winApp[fnName] === 'function') {
       return await winApp[fnName](...args);
@@ -32,6 +29,8 @@ export const UnlockHousehold = call('UnlockHousehold');
 export const GetAccounts = call('GetAccounts');
 export const UpdateManualAccount = call('UpdateManualAccount');
 export const GetTransactions = call('GetTransactions');
+export const UpdateTransaction = call('UpdateTransaction');
+export const DeleteTransaction = call('DeleteTransaction');
 export const SaveStatementReview = call('SaveStatementReview') as (
   payload: string
 ) => Promise<{ id: number; created: boolean }>;
@@ -134,6 +133,12 @@ export const ImportBankFeed = call('ImportBankFeed');
 export const DisconnectBankFeed = call('DisconnectBankFeed');
 export const CancelBankLink = call('CancelBankLink');
 
+export const SetOccurrenceSettled = call('SetOccurrenceSettled') as (
+  kind: string,
+  id: number,
+  date: string,
+  settled: boolean
+) => Promise<void>;
 export const GetIncomeSchedules = call('GetIncomeSchedules');
 export const SaveIncomeSchedule = call('SaveIncomeSchedule');
 export const DeleteIncomeSchedule = call('DeleteIncomeSchedule');
