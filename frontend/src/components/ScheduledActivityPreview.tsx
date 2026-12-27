@@ -82,7 +82,7 @@ export default function ScheduledActivityPreview({
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No paychecks or bills scheduled in this range.
+          No unsettled paychecks or bills in this range.
         </p>
       )}
       {Array.isArray(events) && (events.length > 3 || truncated) && (

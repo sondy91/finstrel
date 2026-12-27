@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { formatMoney } from '@/lib/utils';
+import { todayKey } from '@/lib/planning';
 import { Loader2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { models } from '../../wailsjs/go/models';
@@ -36,9 +37,7 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
   transaction,
 }) => {
   const [formData, setFormData] = useState<TransactionFormData>({
-    dateString: transaction
-      ? String(transaction.date).slice(0, 10)
-      : new Date().toISOString().split('T')[0],
+    dateString: transaction ? String(transaction.date).slice(0, 10) : todayKey(),
     amount: transaction ? String(Math.abs(transaction.amount)) : '0.00',
     type: transaction?.type === 'Income' ? 'Income' : 'Expense',
     description: transaction?.description || '',
@@ -120,6 +119,15 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
     setError(null);
     setSuccessMessage(null);
 
+    const legacyFutureCleared =
+      transaction?.status === 'Cleared' &&
+      String(transaction.date).slice(0, 10) === formData.dateString;
+    if (formData.dateString > todayKey() && formData.status === 'Cleared' && !legacyFutureCleared) {
+      setError('Future-dated manual entries must remain pending until their date.');
+      setIsSubmitting(false);
+      return;
+    }
+
     if (!formData.accountID) {
       setError('Please select an account.');
       setIsSubmitting(false);
@@ -169,7 +177,7 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
         transaction ? `Transaction updated successfully!` : `Transaction added successfully!`
       );
       setFormData({
-        dateString: new Date().toISOString().split('T')[0],
+        dateString: todayKey(),
         amount: '0.00',
         type: 'Expense',
         description: '',
@@ -253,6 +261,15 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
             <option value="Cleared">Cleared</option>
             <option value="Pending">Pending</option>
           </Select>
+          {formData.dateString > todayKey() && (
+            <p className="text-xs text-muted-foreground">
+              {transaction?.status === 'Cleared' &&
+              String(transaction.date).slice(0, 10) === formData.dateString &&
+              formData.status === 'Cleared'
+                ? 'This existing future entry is cleared and affects your balance. You can edit it with the same date, or change it to pending.'
+                : 'Future entries must be pending. Pending entries change your account balance and budget immediately.'}
+            </p>
+          )}
         </div>
       </div>
 

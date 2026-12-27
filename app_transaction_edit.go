@@ -22,7 +22,7 @@ func (a *App) UpdateTransaction(id int64, date string, amount float64, kind, des
 	if err != nil {
 		return fmt.Errorf("invalid transaction date")
 	}
-	return database.UpdateTransaction(models.Transaction{ID: id, Date: parsed, Amount: amount, Type: kind, Description: description, CategoryID: categoryID, AccountID: accountID, Notes: notes, Status: status})
+	return database.UpdateTransaction(models.Transaction{ID: id, Date: parsed, Amount: amount, Type: kind, Description: description, CategoryID: categoryID, AccountID: accountID, Notes: notes, Status: status}, time.Now().Format("2006-01-02"))
 }
 
 func (a *App) DeleteTransaction(id int64) error {
@@ -30,4 +30,12 @@ func (a *App) DeleteTransaction(id int64) error {
 		return fmt.Errorf("invalid transaction id")
 	}
 	return database.DeleteTransaction(id)
+}
+
+// Compare the date stored in the ledger with the device's local calendar day.
+func validateManualTransactionDate(date time.Time, status string, now time.Time) error {
+	if status == "Cleared" && date.UTC().Format("2006-01-02") > now.Format("2006-01-02") {
+		return fmt.Errorf("future-dated manual entries must remain pending until their date")
+	}
+	return nil
 }

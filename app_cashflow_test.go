@@ -20,7 +20,7 @@ func TestCashFlowSummaryUsesSpendableCashBillsAndPeriodScopedEnvelopes(t *testin
 	require.NoError(t, app.UpdateAccountCashFlowInclusion(savings.ID, false))
 	groceries, err := app.AddCategory("Groceries", "Expense", nil)
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := time.Now()
 	period, err := app.AddBudgetPeriod("Current plan", now.AddDate(0, 0, -1).Format("2006-01-02"), now.AddDate(0, 0, 10).Format("2006-01-02"), "Open")
 	require.NoError(t, err)
 	allocation, err := app.GetBudgetAllocation(period.ID, groceries.ID)

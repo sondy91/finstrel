@@ -712,6 +712,9 @@ export default function RecurringPage() {
                   value={draft.entry.amount}
                   onChange={(e) => patch({ amount: Number(e.target.value) })}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Use $0 as a placeholder until you know the amount.
+                </p>
               </div>
               <div>
                 <Label htmlFor="schedule-frequency">Frequency</Label>

@@ -358,6 +358,10 @@ func (a *App) AddTransaction(
 		}
 	}
 
+	if err := validateManualTransactionDate(parsedDate, status, time.Now()); err != nil {
+		return models.Transaction{}, err
+	}
+
 	newTransaction := models.Transaction{
 		Date:        parsedDate,
 		Amount:      amount, // Store amount as received (positive income, negative expense)

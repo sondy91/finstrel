@@ -7,7 +7,7 @@ import (
 )
 
 // UpdateTransaction replaces an entry and adjusts both accounts atomically.
-func UpdateTransaction(t models.Transaction) error {
+func UpdateTransaction(t models.Transaction, today string) error {
 	tx, err := GetDB().Begin()
 	if err != nil {
 		return err
@@ -15,8 +15,13 @@ func UpdateTransaction(t models.Transaction) error {
 	defer tx.Rollback()
 	var oldAmount float64
 	var oldAccount int64
-	if err = tx.QueryRow(`SELECT amount, account_id FROM transactions WHERE id=?`, t.ID).Scan(&oldAmount, &oldAccount); err != nil {
+	var oldDate, oldStatus string
+	if err = tx.QueryRow(`SELECT amount, account_id, date, status FROM transactions WHERE id=?`, t.ID).Scan(&oldAmount, &oldAccount, &oldDate, &oldStatus); err != nil {
 		return err
+	}
+	newDate := t.Date.UTC().Format("2006-01-02")
+	if t.Status == "Cleared" && newDate > today && !(oldStatus == "Cleared" && len(oldDate) >= 10 && oldDate[:10] == newDate) {
+		return fmt.Errorf("future-dated manual entries must remain pending until their date")
 	}
 	var categoryType string
 	if err = tx.QueryRow(`SELECT type FROM categories WHERE id=?`, t.CategoryID).Scan(&categoryType); err != nil {
@@ -33,11 +38,13 @@ func UpdateTransaction(t models.Transaction) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`UPDATE accounts SET current_balance=current_balance-? WHERE id=?`, oldAmount, oldAccount); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`UPDATE accounts SET current_balance=current_balance+? WHERE id=?`, t.Amount, t.AccountID); err != nil {
-		return err
+	if oldAccount != t.AccountID || oldAmount != t.Amount {
+		if _, err = tx.Exec(`UPDATE accounts SET current_balance=current_balance-? WHERE id=?`, oldAmount, oldAccount); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`UPDATE accounts SET current_balance=current_balance+? WHERE id=?`, t.Amount, t.AccountID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
