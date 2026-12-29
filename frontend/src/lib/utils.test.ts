@@ -7,7 +7,8 @@ describe("cn", () => {
   });
 
   it("includes conditional classes and omits false values", () => {
-    expect(cn("base", false && "hidden", { active: true, disabled: false })).toBe("base active");
+    const hidden = Boolean(0);
+    expect(cn("base", hidden && "hidden", { active: true, disabled: false })).toBe("base active");
   });
 
   it("handles nested class lists", () => {
