@@ -54,36 +54,30 @@ func TestManualEntryPreservesRFC3339CalendarDate(t *testing.T) {
 	category, err := app.AddCategory("Synthetic expense", "Expense", nil)
 	require.NoError(t, err)
 
-	for _, input := range []string{"2000-12-26", "2000-12-26T23:30:00-06:00"} {
+	dateOnly := "2000-12-26"
+	localTime := time.Date(2000, 12, 26, 23, 30, 0, 0, time.Local)
+	for _, input := range []string{dateOnly, localTime.Format(time.RFC3339), localTime.UTC().Format(time.RFC3339)} {
 		entry, err := app.AddTransaction(input, -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
 		require.NoError(t, err)
 		require.Equal(t, "2000-12-26", entry.Date.Format("2006-01-02"))
 	}
 	entries, err := app.GetTransactions()
 	require.NoError(t, err)
-	require.Len(t, entries, 2)
+	require.Len(t, entries, 3)
 	for _, entry := range entries {
 		require.Equal(t, "2000-12-26", entry.Date.Format("2006-01-02"))
 	}
 }
 
-func TestManualEntryRFC3339UsesStatedDayForFutureCheck(t *testing.T) {
-	cleanup := setupTempDBAppForAccount(t)
-	defer cleanup()
-	app := NewApp()
-	account, err := app.AddAccount("Synthetic", "Checking", 100)
+func TestManualEntryRFC3339UsesDeviceDayForFutureCheck(t *testing.T) {
+	zone := time.FixedZone("CST", -6*60*60)
+	now := time.Date(2026, 12, 26, 19, 0, 0, 0, zone)
+	today, err := time.Parse(time.RFC3339, "2026-12-27T01:00:00Z")
 	require.NoError(t, err)
-	category, err := app.AddCategory("Synthetic expense", "Expense", nil)
+	tomorrow, err := time.Parse(time.RFC3339, "2026-12-27T06:30:00Z")
 	require.NoError(t, err)
-
-	now := time.Now()
-	today := now.Format("2006-01-02")
-	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
-	entry, err := app.AddTransaction(today+"T23:30:00-06:00", -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
-	require.NoError(t, err)
-	require.Equal(t, today, entry.Date.Format("2006-01-02"))
-	_, err = app.AddTransaction(tomorrow+"T00:30:00+14:00", -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
-	require.ErrorContains(t, err, "must remain pending")
+	require.NoError(t, validateManualTransactionDate(normalizeManualTransactionDate(today, zone), "Cleared", now))
+	require.ErrorContains(t, validateManualTransactionDate(normalizeManualTransactionDate(tomorrow, zone), "Cleared", now), "must remain pending")
 }
 
 func TestLegacyFutureClearedEntryCanBeCorrectedWithoutChangingDate(t *testing.T) {

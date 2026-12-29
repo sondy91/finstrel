@@ -32,6 +32,15 @@ func (a *App) DeleteTransaction(id int64) error {
 	return database.DeleteTransaction(id)
 }
 
+// Manual entries represent calendar dates. Convert RFC3339 instants to the
+// device's calendar before encoding that local date for UTC ledger storage.
+func normalizeManualTransactionDate(date time.Time, location *time.Location) time.Time {
+	date = date.In(location)
+	year, month, day := date.Date()
+	hour, minute, second := date.Clock()
+	return time.Date(year, month, day, hour, minute, second, date.Nanosecond(), time.UTC)
+}
+
 // Compare the date stored in the ledger with the device's local calendar day.
 func validateManualTransactionDate(date time.Time, status string, now time.Time) error {
 	if status == "Cleared" && date.UTC().Format("2006-01-02") > now.Format("2006-01-02") {
