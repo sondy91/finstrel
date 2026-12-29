@@ -45,6 +45,47 @@ func TestFutureManualEntryMustBePendingOnCreateAndEdit(t *testing.T) {
 	require.InDelta(t, -10, entries[0].Amount, .001)
 }
 
+func TestManualEntryPreservesRFC3339CalendarDate(t *testing.T) {
+	cleanup := setupTempDBAppForAccount(t)
+	defer cleanup()
+	app := NewApp()
+	account, err := app.AddAccount("Synthetic", "Checking", 100)
+	require.NoError(t, err)
+	category, err := app.AddCategory("Synthetic expense", "Expense", nil)
+	require.NoError(t, err)
+
+	for _, input := range []string{"2000-12-26", "2000-12-26T23:30:00-06:00"} {
+		entry, err := app.AddTransaction(input, -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
+		require.NoError(t, err)
+		require.Equal(t, "2000-12-26", entry.Date.Format("2006-01-02"))
+	}
+	entries, err := app.GetTransactions()
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		require.Equal(t, "2000-12-26", entry.Date.Format("2006-01-02"))
+	}
+}
+
+func TestManualEntryRFC3339UsesStatedDayForFutureCheck(t *testing.T) {
+	cleanup := setupTempDBAppForAccount(t)
+	defer cleanup()
+	app := NewApp()
+	account, err := app.AddAccount("Synthetic", "Checking", 100)
+	require.NoError(t, err)
+	category, err := app.AddCategory("Synthetic expense", "Expense", nil)
+	require.NoError(t, err)
+
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
+	entry, err := app.AddTransaction(today+"T23:30:00-06:00", -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
+	require.NoError(t, err)
+	require.Equal(t, today, entry.Date.Format("2006-01-02"))
+	_, err = app.AddTransaction(tomorrow+"T00:30:00+14:00", -1, "Expense", "Synthetic", category.ID, account.ID, "", "Cleared")
+	require.ErrorContains(t, err, "must remain pending")
+}
+
 func TestLegacyFutureClearedEntryCanBeCorrectedWithoutChangingDate(t *testing.T) {
 	cleanup := setupTempDBAppForAccount(t)
 	defer cleanup()

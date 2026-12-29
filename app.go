@@ -357,6 +357,11 @@ func (a *App) AddTransaction(
 			return models.Transaction{}, fmt.Errorf("invalid date format: %s", dateString)
 		}
 	}
+	// Manual entries represent calendar dates. Preserve the date stated by an
+	// RFC3339 caller before UTC storage can shift it across midnight.
+	year, month, day := parsedDate.Date()
+	hour, minute, second := parsedDate.Clock()
+	parsedDate = time.Date(year, month, day, hour, minute, second, parsedDate.Nanosecond(), time.UTC)
 
 	if err := validateManualTransactionDate(parsedDate, status, time.Now()); err != nil {
 		return models.Transaction{}, err
