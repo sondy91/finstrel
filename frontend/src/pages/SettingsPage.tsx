@@ -19,13 +19,7 @@ import { Label } from '@/components/ui/label';
 import { clearBudgetSeeded, clearOnboardingData } from '@/lib/onboarding';
 import { ClearAllData, GetCashFlowSettings, UpdateCashFlowSettings } from '@/wailsAdapter';
 
-export default function SettingsPage({
-  onRecurring,
-  onPractice,
-}: {
-  onRecurring?: () => void;
-  onPractice?: () => void;
-}) {
+export default function SettingsPage({ onRecurring }: { onRecurring?: () => void }) {
   const { theme, setTheme, accentColor, setAccentColor } = useTheme();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [confirmText, setConfirmText] = useState('');
@@ -90,31 +84,15 @@ export default function SettingsPage({
       </div>
 
       <div className="space-y-6">
-        {onPractice && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Try a practice household</CardTitle>
-              <CardDescription>
-                Explore budget review and your next pay period using sample entries and cached Plaid
-                test history. Changes stay in practice.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button onClick={onPractice}>Open practice household</Button>
-            </CardContent>
-          </Card>
-        )}
         <Card>
           <CardHeader>
             <CardTitle>Paycheck forecast</CardTitle>
-            <CardDescription>
-              These settings are independent from your budget periods.
-            </CardDescription>
+            <CardDescription>Forecast settings apply across budget periods.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Income schedules in Recurring determine the next payday when active. This date is a
-              fallback when no income schedule is active.
+              An active income schedule in Recurring sets the next payday; otherwise this date is
+              used.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -162,7 +140,6 @@ export default function SettingsPage({
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Customize the look and feel of your application</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Theme Mode */}
@@ -250,10 +227,7 @@ export default function SettingsPage({
             <p>
               <strong className="text-foreground">Finstrel</strong> - Local-first envelope budgeting
             </p>
-            <p>Privacy-focused personal finance management</p>
-            <p className="text-xs">
-              Budgets are stored on your device. Optional bank imports retrieve data through Plaid.
-            </p>
+            <p>Budgets are stored on your device; optional bank imports use Plaid.</p>
           </CardContent>
         </Card>
       </div>

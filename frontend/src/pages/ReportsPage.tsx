@@ -138,13 +138,20 @@ function CashFlowReport() {
               </div>
             ))}
           </dl>
-          {(all.excluded > 0 || all.possibleOverlap || sandbox) && (
+          {
             <div className="flex items-start gap-2 rounded-lg border px-4 py-3 text-sm text-muted-foreground">
-              <AlertTriangle
-                aria-hidden="true"
-                className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300"
-              />
+              {(all.excluded > 0 || all.possibleOverlap || sandbox) && (
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300"
+                />
+              )}
               <div className="space-y-1">
+                <p>
+                  Based on manual entries and categorized bank activity in USD, including converted
+                  amounts. Figures may include pending entries and transfers categorized as income
+                  or expenses.
+                </p>
                 {sandbox && <p>Connected activity can include Sandbox data.</p>}
                 {all.excluded > 0 && (
                   <p>
@@ -161,7 +168,7 @@ function CashFlowReport() {
                 )}
               </div>
             </div>
-          )}
+          }
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <section
               aria-labelledby="report-cash-flow"
@@ -220,10 +227,6 @@ function CashFlowReport() {
             </section>
             <CategoryReport selected={selected} period={period} />
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Based on manual entries and categorized USD bank activity. Figures may include pending
-            entries and transfers categorized as income or expenses.
-          </p>
         </>
       )}
     </div>

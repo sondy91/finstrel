@@ -179,7 +179,8 @@ export default function CategoriesPage() {
                             {group.name}
                           </h3>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Category group · {group.categoryIds.length} categories
+                            {group.categoryIds.length}{' '}
+                            {group.categoryIds.length === 1 ? 'category' : 'categories'}
                           </p>
                         </div>
                         <div className="flex gap-1">
@@ -253,7 +254,11 @@ export default function CategoriesPage() {
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editing ? `Edit ${editing.name}` : `Add to ${creating?.group.name}`}
+              {editing
+                ? `Edit ${editing.name}`
+                : creating
+                  ? `Add to ${creating.group.name}`
+                  : 'Add category'}
             </DialogTitle>
             <DialogDescription>
               Choose the category name and group. Its income or expense type follows the group.

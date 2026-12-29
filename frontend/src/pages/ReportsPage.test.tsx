@@ -108,3 +108,40 @@ it('compares saved allocations with period activity, including unallocated spend
   );
   expect(screen.queryByText('Travel')).not.toBeInTheDocument();
 });
+
+it('keeps report caveats and their distinct time scopes', async () => {
+  vi.mocked(api.GetBankFeedView).mockResolvedValue({
+    environment: 'sandbox',
+    items: [
+      {
+        id: 'bank',
+        transactions: [{ date: '2026-11-01', currency: 'EUR', amount: -1, budgetCategoryId: 0 }],
+      },
+    ],
+    archivedItems: [],
+  });
+  vi.mocked(api.GetBudgetPeriods).mockResolvedValue([
+    { id: 1, name: 'Plan', status: 'Open', startDate: '2020-01-01', endDate: '2099-12-31' },
+  ]);
+  vi.mocked(api.GetBudgetAllocationsByBudgetPeriodID).mockResolvedValue([]);
+  vi.mocked(api.GetBudgetReview).mockResolvedValue({
+    spentByCategory: {},
+    uncategorizedCount: 2,
+    importedCount: 1,
+    environment: 'sandbox',
+  });
+  const user = userEvent.setup();
+  render(<ReportsPage />);
+  expect(
+    await screen.findByText(
+      /1 uncategorized or unconverted bank transaction is excluded across recorded history/
+    )
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Figures may include pending entries and transfers/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Budget vs. actual' }));
+  expect(await screen.findByText(/2 bank transactions need a category/)).toBeInTheDocument();
+  expect(screen.getByText(/this period’s latest saved allocations/)).toHaveTextContent(
+    'categorized transfers'
+  );
+  expect(screen.queryByText(/excluded across recorded history/)).not.toBeInTheDocument();
+});

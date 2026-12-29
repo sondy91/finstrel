@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -14,10 +24,10 @@ import {
 import AddTransactionForm from '@/components/AddTransactionForm';
 import StatementCsvPreview from '@/components/StatementCsvPreview';
 import SavedStatementReviews from '@/components/SavedStatementReviews';
-import { getPracticeSession } from '@/lib/practice';
 import { type BankFeedView } from '@/components/BankConnectionsPanel';
 import {
   GetAccounts,
+  DeleteTransaction,
   GetBankFeedView,
   GetCategories,
   GetTransactions,
@@ -41,6 +51,7 @@ type Row = {
   institution: string;
   amount: number;
   currency: string;
+  amountUsd?: number | null;
   pending: boolean;
   notes: string;
   source: 'connected' | 'manual';
@@ -71,11 +82,16 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
       : ''
   );
   const [search, setSearch] = useState('');
+  const [unresolvedOnly, setUnresolvedOnly] = useState(initialFilter?.unresolvedOnly || false);
   const [from, setFrom] = useState(initialFilter?.from || '');
   const [to, setTo] = useState(initialFilter?.to || '');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Row | null>(null);
   const [adding, setAdding] = useState(false);
+  const [editingManual, setEditingManual] = useState<models.Transaction | null>(null);
+  const [deletingManual, setDeletingManual] = useState(false);
+  const [manualActionError, setManualActionError] = useState('');
+  const [manualActionBusy, setManualActionBusy] = useState(false);
   const [categoryError, setCategoryError] = useState('');
   const [categorySaving, setCategorySaving] = useState(false);
   const [manualLoading, setManualLoading] = useState(true);
@@ -169,6 +185,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
         institution: `${item.institution}${item.status === 'disconnected' ? ' · Disconnected' : ''}`,
         amount: tx.amount,
         currency: tx.currency,
+        amountUsd: tx.amountUsd,
         pending: tx.pending,
         notes: '',
         source: 'connected' as const,
@@ -214,6 +231,11 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
           (source === 'connected' && JSON.parse(accountKey).length === 1
             ? JSON.parse(r.accountKey)[0] === JSON.parse(accountKey)[0]
             : r.accountKey === accountKey)) &&
+        (!unresolvedOnly ||
+          (r.source === 'connected' &&
+            !r.excludeFromBudget &&
+            (!categories.some((category) => category.id === r.budgetCategoryId) ||
+              (r.currency !== 'USD' && r.amountUsd == null)))) &&
         (!from || r.date >= from) &&
         (!to || r.date <= to) &&
         (!search ||
@@ -233,12 +255,14 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
   const error = source === 'connected' ? bankError : manualError;
   const changeSource = (value: 'connected' | 'manual') => {
     setSource(value);
+    setUnresolvedOnly(false);
     setAccountKey('');
     setPage(0);
   };
   const reset = () => {
     setAccountKey('');
     setSearch('');
+    setUnresolvedOnly(false);
     setFrom('');
     setTo('');
     setPage(0);
@@ -253,7 +277,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {!getPracticeSession() && <SavedStatementReviews />}
+          <SavedStatementReviews />
           <StatementCsvPreview
             accounts={[
               ...accounts.map((account) => ({
@@ -304,10 +328,19 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
         </div>
         <p className="text-xs text-muted-foreground">
           {source === 'connected'
-            ? `${feeds?.environment === 'sandbox' ? 'Test bank data · ' : ''}Categorized USD transactions count toward budgets.`
+            ? `${feeds?.environment === 'sandbox' ? 'Test bank data · ' : ''}Categorized transactions count toward budgets in USD, including converted amounts.`
             : 'Manual entries update your budget and balances.'}
         </p>
       </div>
+      {unresolvedOnly && (
+        <div className="rounded border bg-muted/30 px-3 py-2 text-sm">
+          Showing bank transactions that need a category or lack a USD conversion. Excluded entries
+          are hidden.{' '}
+          <Button variant="link" onClick={() => setUnresolvedOnly(false)}>
+            Show all
+          </Button>
+        </div>
+      )}
       <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1.3fr_1fr_1fr_auto]">
         <div>
           <Label htmlFor="tx-search">Search</Label>
@@ -344,7 +377,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
           </Select>
         </div>
         <div>
-          <Label htmlFor="tx-from">From</Label>
+          <Label htmlFor="tx-from">From{!from && ' (no start date)'}</Label>
           <Input
             id="tx-from"
             type="date"
@@ -356,7 +389,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
           />
         </div>
         <div>
-          <Label htmlFor="tx-to">Through</Label>
+          <Label htmlFor="tx-to">Through{!to && ' (no end date)'}</Label>
           <Input
             id="tx-to"
             type="date"
@@ -423,13 +456,17 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                   </thead>
                   <tbody>
                     {rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map((r) => (
-                      <tr key={r.key} className="border-t hover:bg-muted/30">
+                      <tr
+                        key={r.key}
+                        className="cursor-pointer border-t hover:bg-muted/30"
+                        onClick={() => setSelected(r)}
+                      >
                         <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                           {dayLabel(r.date)}
                         </td>
                         <td className="px-4 py-3">
                           <button
-                            className="text-left font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-primary"
+                            className="text-left font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-primary"
                             onClick={() => setSelected(r)}
                             aria-label={`View transaction ${r.description}`}
                           >
@@ -446,7 +483,12 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">{r.category}</td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {r.category}
+                          {r.excludeFromBudget && (
+                            <span className="ml-2 text-xs">Excluded from budget</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <span className="block">{r.account}</span>
                           {source === 'connected' && (
@@ -564,7 +606,14 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                   ['Date', dayLabel(selected.date)],
                   ...(selected.source === 'manual' ? [['Category', selected.category]] : []),
                   ['Institution', selected.institution],
-                  ['Status', selected.pending ? 'Pending' : 'Posted'],
+                  [
+                    'Status',
+                    selected.pending
+                      ? 'Pending'
+                      : selected.source === 'manual'
+                        ? 'Cleared'
+                        : 'Posted',
+                  ],
                   ['Currency', selected.currency || 'Unknown'],
                 ].map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-4 border-b pb-3">
@@ -664,6 +713,40 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                   )}
                 </div>
               )}
+              {selected.source === 'manual' && (
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        const transaction = manual.find(
+                          (entry) => entry.id === Number(selected.id)
+                        );
+                        if (transaction) {
+                          setEditingManual(transaction);
+                          setSelected(null);
+                        }
+                      }}
+                    >
+                      Edit entry
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setManualActionError('');
+                        setDeletingManual(true);
+                      }}
+                    >
+                      Delete entry
+                    </Button>
+                  </div>
+                  {manualActionError && (
+                    <p role="alert" className="text-destructive">
+                      {manualActionError}
+                    </p>
+                  )}
+                </div>
+              )}
               {selected.notes && (
                 <div>
                   <h3 className="text-sm font-medium">Notes</h3>
@@ -685,10 +768,70 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
               {selected.source === 'connected' && (
                 <p className="text-xs text-muted-foreground">
                   {feeds?.environment === 'sandbox' ? 'Simulated bank data. ' : ''}
-                  Categorized USD transactions count toward budgets.
+                  Categorized transactions count toward budgets in USD, including converted amounts.
                 </p>
               )}
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={deletingManual} onOpenChange={setDeletingManual}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete manual entry?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the entry and reverses its effect on the account balance and budget.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={manualActionBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={manualActionBusy}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!selected) return;
+                setManualActionBusy(true);
+                void DeleteTransaction(Number(selected.id))
+                  .then(() => {
+                    setDeletingManual(false);
+                    setSelected(null);
+                    return load();
+                  })
+                  .catch((error) => {
+                    setDeletingManual(false);
+                    setManualActionError(errorText(error));
+                  })
+                  .finally(() => setManualActionBusy(false));
+              }}
+            >
+              Delete entry
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog
+        open={!!editingManual}
+        onOpenChange={(open) => {
+          if (!open) setEditingManual(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Edit manual entry</DialogTitle>
+            <DialogDescription>
+              Changes update the manual ledger and account balance.
+            </DialogDescription>
+          </DialogHeader>
+          {editingManual && (
+            <AddTransactionForm
+              transaction={editingManual}
+              categories={categories}
+              accounts={accounts}
+              onTransactionAdded={() => {
+                setEditingManual(null);
+                void load();
+              }}
+            />
           )}
         </DialogContent>
       </Dialog>

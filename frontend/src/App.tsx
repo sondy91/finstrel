@@ -1,7 +1,4 @@
-import PracticePage from './pages/PracticePage';
-import { createPracticeSession, setPracticeSession, type PracticeSession } from './lib/practice';
 import {
-  GetBankFeedView,
   GetHouseholdStatus,
   UnlockHousehold,
   GetCategories,
@@ -43,7 +40,7 @@ type View =
   | 'Settings'
   | 'Recurring';
 
-function BudgetApp({ onPractice }: { onPractice: () => void }) {
+function BudgetApp() {
   const [hasOnboarded, setHasOnboarded] = useState(() => hasCompletedOnboarding());
   const [transactionFilter, setTransactionFilter] = useState<TransactionFilter | undefined>();
   const browseTransactions = useCallback((filter: TransactionFilter) => {
@@ -149,7 +146,7 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
   const content = useMemo(() => {
     switch (currentView) {
       case 'Dashboard':
-        return <DashboardPage onNavigate={navigate} />;
+        return <DashboardPage onNavigate={navigate} onBrowseTransactions={browseTransactions} />;
       case 'Recurring':
         return <RecurringPage />;
       case 'Accounts':
@@ -173,11 +170,11 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
       case 'Reports':
         return <ReportsPage />;
       case 'Settings':
-        return <SettingsPage onRecurring={() => navigate('Recurring')} onPractice={onPractice} />;
+        return <SettingsPage onRecurring={() => navigate('Recurring')} />;
       default:
-        return <DashboardPage onNavigate={navigate} />;
+        return <DashboardPage onNavigate={navigate} onBrowseTransactions={browseTransactions} />;
     }
-  }, [currentView, transactionFilter, browseTransactions, navigate, onPractice]);
+  }, [currentView, transactionFilter, browseTransactions, navigate]);
 
   if (isCheckingLedger || startupError) {
     return (
@@ -213,7 +210,7 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
   if (!hasOnboarded) {
     return (
       <ThemeProvider>
-        <WelcomePage onGetStarted={() => setHasOnboarded(true)} onPractice={onPractice} />
+        <WelcomePage onGetStarted={() => setHasOnboarded(true)} />
       </ThemeProvider>
     );
   }
@@ -259,61 +256,6 @@ function BudgetApp({ onPractice }: { onPractice: () => void }) {
   );
 }
 
-function FinstrelApp() {
-  const [practice, setPractice] = useState<PracticeSession | null>(null);
-  const [practiceRevision, setPracticeRevision] = useState(0);
-  const [openingPractice, setOpeningPractice] = useState(false);
-  const opening = useRef(false);
-  const startPractice = useCallback(async () => {
-    if (opening.current) return;
-    opening.current = true;
-    setOpeningPractice(true);
-    let cached;
-    try {
-      cached = await GetBankFeedView();
-    } catch {
-      /* Manual practice remains usable. */
-    }
-    const next = createPracticeSession(cached);
-    setPracticeSession(next);
-    setPractice(next);
-    opening.current = false;
-    setOpeningPractice(false);
-  }, []);
-  if (practice)
-    return (
-      <ThemeProvider>
-        <PracticePage
-          key={practiceRevision}
-          session={practice}
-          onReset={() => {
-            const reset = practice.reset();
-            setPracticeSession(reset);
-            setPractice(reset);
-            setPracticeRevision((n) => n + 1);
-          }}
-          onExit={() => {
-            setPracticeSession(null);
-            setPractice(null);
-          }}
-        />
-      </ThemeProvider>
-    );
-  return (
-    <>
-      <BudgetApp onPractice={() => void startPractice()} />
-      {openingPractice && (
-        <p
-          role="status"
-          className="fixed bottom-4 right-4 rounded border bg-background px-4 py-3 text-sm text-foreground shadow"
-        >
-          Opening practice household…
-        </p>
-      )}
-    </>
-  );
-}
-
 export default function App() {
   const [status, setStatus] = useState<'checking' | 'ready' | 'locked' | 'error'>('checking');
   const [passphrase, setPassphrase] = useState('');
@@ -334,7 +276,7 @@ export default function App() {
     };
   }, []);
 
-  if (status === 'ready') return <FinstrelApp />;
+  if (status === 'ready') return <BudgetApp />;
   return (
     <ThemeProvider>
       <main className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">

@@ -12,6 +12,7 @@ type IncomeSchedule struct {
 }
 
 type CalendarEvent struct {
+	Settled  bool    `json:"settled"`
 	Date     string  `json:"date"`
 	Kind     string  `json:"kind"`
 	SourceID int64   `json:"sourceId"`

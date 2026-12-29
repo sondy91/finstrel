@@ -14,6 +14,7 @@ vi.mock('@/wailsAdapter', () => ({
   GetPlanningCalendar: vi.fn(),
   SaveBillSchedule: vi.fn(),
   SaveIncomeSchedule: vi.fn(),
+  SetOccurrenceSettled: vi.fn(),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -279,4 +280,32 @@ it('blocks saving the schedule while its new category is being created', async (
   await waitFor(() =>
     expect(api.SaveBillSchedule).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 10 }))
   );
+});
+
+it('marks a bill occurrence paid and can undo it without changing the schedule', async () => {
+  const date = todayKey();
+  let settled = false;
+  vi.mocked(api.GetBills).mockResolvedValue([
+    {
+      id: 9,
+      name: 'Utility',
+      amount: 50,
+      active: true,
+      categoryId: 7,
+      schedule: { cadence: 'weekly', anchorDate: date, endDate: '', secondDay: 16 },
+    },
+  ]);
+  vi.mocked(api.GetPlanningCalendar).mockImplementation(async () => [
+    { date, kind: 'bill', sourceId: 9, name: 'Utility', amount: -50, settled },
+  ]);
+  vi.mocked(api.SetOccurrenceSettled).mockImplementation(async (_kind, _id, _date, value) => {
+    settled = value;
+  });
+  const user = userEvent.setup();
+  render(<CalendarPage />);
+  await user.click(await screen.findByRole('button', { name: /^Mark paid Utility on/ }));
+  expect(api.SetOccurrenceSettled).toHaveBeenCalledWith('bill', 9, date, true);
+  await user.click(await screen.findByRole('button', { name: /^Undo Utility on/ }));
+  expect(api.SetOccurrenceSettled).toHaveBeenCalledWith('bill', 9, date, false);
+  expect(api.SaveBillSchedule).not.toHaveBeenCalled();
 });

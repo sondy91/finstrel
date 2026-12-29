@@ -10,6 +10,8 @@ vi.mock('@/wailsAdapter', () => ({
   GetBankFeedView: vi.fn(),
   GetCategories: vi.fn(),
   GetTransactions: vi.fn(),
+  UpdateTransaction: vi.fn(),
+  DeleteTransaction: vi.fn(),
   SaveStatementReview: vi.fn(),
   ListStatementReviews: vi.fn(),
   GetStatementReview: vi.fn(),
@@ -273,7 +275,9 @@ it('opens transaction details and focuses on that account', async () => {
   const detail = screen.getByRole('dialog');
   expect(detail).toHaveTextContent('Beta Bank');
   expect(detail).toHaveTextContent('EUR');
-  expect(detail).toHaveTextContent('Categorized USD transactions count toward budgets');
+  expect(detail).toHaveTextContent(
+    'Categorized transactions count toward budgets in USD, including converted amounts'
+  );
   expect(within(detail).queryByRole('textbox')).not.toBeInTheDocument();
   await user.click(
     within(detail).getByRole('button', {
@@ -329,4 +333,135 @@ it('shows the manual ledger while a bank read remains pending', async () => {
   expect(
     await screen.findByRole('table', { name: 'Manual ledger transactions' })
   ).toHaveTextContent('Manual grocery entry');
+});
+
+it('lets a pending manual entry be corrected and cleared', async () => {
+  vi.mocked(api.GetTransactions).mockResolvedValue([
+    {
+      id: 1,
+      date: '2026-10-16',
+      description: 'Pending food',
+      amount: -25,
+      categoryId: 1,
+      accountId: 1,
+      type: 'Expense',
+      status: 'Pending',
+      notes: '',
+    },
+  ]);
+  vi.mocked(api.UpdateTransaction).mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(<TransactionsPage initialFilter={{ source: 'manual' }} />);
+  await user.click(await screen.findByRole('button', { name: 'View transaction Pending food' }));
+  await user.click(screen.getByRole('button', { name: 'Edit entry' }));
+  await user.selectOptions(screen.getByLabelText('Status'), 'Cleared');
+  await user.clear(screen.getByLabelText('Amount'));
+  await user.type(screen.getByLabelText('Amount'), '30');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() =>
+    expect(api.UpdateTransaction).toHaveBeenCalledWith(
+      1,
+      '2026-10-16',
+      -30,
+      'Expense',
+      'Pending food',
+      1,
+      1,
+      '',
+      'Cleared'
+    )
+  );
+});
+
+it('asks before deleting a manual entry', async () => {
+  vi.mocked(api.DeleteTransaction).mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(<TransactionsPage initialFilter={{ source: 'manual' }} />);
+  await user.click(
+    await screen.findByRole('button', { name: 'View transaction Manual grocery entry' })
+  );
+  await user.click(screen.getByRole('button', { name: 'Delete entry' }));
+  expect(api.DeleteTransaction).not.toHaveBeenCalled();
+  const confirmation = screen.getByRole('alertdialog');
+  await user.click(within(confirmation).getByRole('button', { name: 'Delete entry' }));
+  await waitFor(() => expect(api.DeleteTransaction).toHaveBeenCalledWith(1));
+});
+
+it('shows only unresolved non-excluded bank entries in the requested period', async () => {
+  vi.mocked(api.GetBankFeedView).mockResolvedValue({
+    configured: true,
+    environment: 'sandbox',
+    items: [
+      {
+        ...alpha,
+        transactions: [
+          {
+            ...tx,
+            id: 'missing',
+            description: 'Needs category',
+            date: '2026-10-16',
+            budgetCategoryId: 0,
+          },
+          {
+            ...tx,
+            id: 'foreign',
+            description: 'Foreign currency',
+            date: '2026-10-17',
+            currency: 'EUR',
+            budgetCategoryId: 1,
+          },
+          {
+            ...tx,
+            id: 'excluded',
+            description: 'Excluded entry',
+            date: '2026-10-17',
+            budgetCategoryId: 0,
+            excludeFromBudget: true,
+          },
+          {
+            ...tx,
+            id: 'resolved',
+            description: 'Resolved entry',
+            date: '2026-10-17',
+            budgetCategoryId: 1,
+          },
+          {
+            ...tx,
+            id: 'outside',
+            description: 'Outside period',
+            date: '2026-09-01',
+            budgetCategoryId: 0,
+          },
+        ],
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  render(
+    <TransactionsPage
+      initialFilter={{
+        source: 'connected',
+        from: '2026-10-01',
+        to: '2026-10-31',
+        unresolvedOnly: true,
+      }}
+    />
+  );
+  expect(await screen.findByText('Needs category')).toBeInTheDocument();
+  expect(screen.getByText('Foreign currency')).toBeInTheDocument();
+  expect(screen.queryByText('Converted entry')).not.toBeInTheDocument();
+  expect(screen.queryByText('Excluded entry')).not.toBeInTheDocument();
+  expect(screen.queryByText('Resolved entry')).not.toBeInTheDocument();
+  expect(screen.queryByText('Outside period')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Show all' }));
+  expect(screen.getByText('Excluded entry')).toBeInTheDocument();
+});
+
+it('uses Cleared for manual entries and Posted for connected entries', async () => {
+  const user = userEvent.setup();
+  render(<TransactionsPage initialFilter={{ source: 'manual' }} />);
+  await user.click(
+    await screen.findByRole('button', { name: 'View transaction Manual grocery entry' })
+  );
+  expect(screen.getByRole('dialog')).toHaveTextContent('Cleared');
 });

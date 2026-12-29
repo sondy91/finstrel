@@ -49,7 +49,6 @@ import { GetAccounts, GetOnboardingDraft, SaveOnboardingDraft } from '@/wailsAda
 
 type WelcomePageProps = {
   onGetStarted: () => void;
-  onPractice?: () => void;
 };
 const DRAFT_KEY = 'finstrel-onboarding-draft';
 type PaycheckDraft = {
@@ -122,7 +121,6 @@ export default function WelcomePage(props: WelcomePageProps) {
 
 function WelcomeWizard({
   onGetStarted,
-  onPractice,
   savedDraft,
 }: WelcomePageProps & { savedDraft: OnboardingDraft | null }) {
   const [motion, setMotion] = useState<OnboardingMotion>(() => {
@@ -465,16 +463,9 @@ function WelcomeWizard({
             <CardContent className="flex flex-col min-h-[420px]">
               <div className="flex-1 flex flex-col items-center justify-center">
                 {step === 'Welcome' && (
-                  <div className="text-center">
-                    <p className="mb-4 max-w-sm text-sm text-muted-foreground">
-                      See how a two-week budget works before entering your own numbers.
-                    </p>
-                    {onPractice && (
-                      <Button variant="outline" onClick={onPractice}>
-                        Try a practice household
-                      </Button>
-                    )}
-                  </div>
+                  <p className="max-w-sm text-center text-sm text-muted-foreground">
+                    Set up your household, accounts, and first budget to get started.
+                  </p>
                 )}
                 {step === 'Customize' && (
                   <div className="w-full">
@@ -793,6 +784,11 @@ function WelcomeWizard({
                                   </div>
                                   <div>
                                     <Label htmlFor={`pay-date-${index}`}>Last or next payday</Label>
+                                    {!paycheck.anchorDate && (
+                                      <p className="text-xs text-muted-foreground">
+                                        Select a date to continue.
+                                      </p>
+                                    )}
                                     <Input
                                       id={`pay-date-${index}`}
                                       type="date"

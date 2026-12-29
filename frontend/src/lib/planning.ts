@@ -19,6 +19,7 @@ export type ScheduledBill = IncomeSchedule & {
   accountId: number | null;
 };
 export type CalendarEvent = {
+  settled?: boolean;
   date: string;
   kind: string;
   sourceId: number;

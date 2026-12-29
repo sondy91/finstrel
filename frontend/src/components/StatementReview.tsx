@@ -4,7 +4,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { SaveStatementReview } from '@/wailsAdapter';
-import { getPracticeSession } from '@/lib/practice';
 import { errorText } from '@/lib/planning';
 import { formatStatementCents, statementCents, type StatementRow } from '@/lib/statementCsv';
 import {
@@ -338,30 +337,28 @@ export default function StatementReview({
               </div>
             )}
           </div>
-          {!getPracticeSession() && (
-            <div className="space-y-2 border-t pt-3">
-              <Button
-                disabled={saving || balance?.outsidePeriod !== 0}
-                onClick={() => void saveReview()}
-              >
-                {saving ? 'Saving review…' : 'Save statement review'}
-              </Button>
-              <p className="text-sm text-muted-foreground">
-                Saves the statement rows, balances, and selected matches in the household’s local,
-                unencrypted ledger.
+          <div className="space-y-2 border-t pt-3">
+            <Button
+              disabled={saving || balance?.outsidePeriod !== 0}
+              onClick={() => void saveReview()}
+            >
+              {saving ? 'Saving review…' : 'Save statement review'}
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Saves the statement rows, balances, and selected matches in the household’s local,
+              unencrypted ledger.
+            </p>
+            {saveMessage && (
+              <p role="status" className="text-sm">
+                {saveMessage}
               </p>
-              {saveMessage && (
-                <p role="status" className="text-sm">
-                  {saveMessage}
-                </p>
-              )}
-              {saveError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {saveError}
-                </p>
-              )}
-            </div>
-          )}
+            )}
+            {saveError && (
+              <p role="alert" className="text-sm text-destructive">
+                {saveError}
+              </p>
+            )}
+          </div>
         </>
       )}
     </section>

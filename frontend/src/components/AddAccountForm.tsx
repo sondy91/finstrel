@@ -140,8 +140,8 @@ const AddAccountForm: React.FC<AddAccountFormProps> = ({ onAccountAdded, account
       </div>
 
       <p className="text-xs text-muted-foreground">
-        New accounts are included in spendable cash by default. You can exclude savings from the
-        forecast on the Accounts page.
+        New manual accounts count toward spendable cash by default. To exclude savings from the
+        forecast, use its account checkbox.
       </p>
 
       <Button type="submit" disabled={isSubmitting} className="w-full">

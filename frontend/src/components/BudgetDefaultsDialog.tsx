@@ -197,8 +197,8 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
         <DialogHeader>
           <DialogTitle>Budget defaults</DialogTitle>
           <DialogDescription>
-            Recurring bills fund envelopes automatically. Set extra spending here; it is added to
-            each bill’s reserve when a new budget starts. Existing budgets keep their amounts.
+            New budgets fund envelopes from recurring bill reserves plus the extra spending set
+            here. Existing budgets keep their amounts.
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
@@ -272,67 +272,81 @@ export default function BudgetDefaultsDialog({ categories, period, disabled, onS
           {!categories.length && (
             <p className="text-sm">Add a category to set its default amount.</p>
           )}
-          <div className="divide-y rounded-lg border">
-            {categories.map((category) => (
-              <div key={category.id} className="space-y-3 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor={`budget-default-${category.id}`} className="min-w-0 break-words">
-                    {category.name}
-                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                      {category.type === 'Expense'
-                        ? 'Extra spending per budget'
-                        : 'Planned income per budget'}
-                    </span>
-                  </Label>
-                  <Input
-                    className="w-28 shrink-0 text-right tabular-nums"
-                    id={`budget-default-${category.id}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    disabled={busy}
-                    value={amounts[category.id] ?? ''}
-                    onChange={(event) =>
-                      setAmounts({ ...amounts, [category.id]: event.target.value })
-                    }
-                  />
-                </div>
-                {funding
-                  .filter((line) => line.categoryId === category.id)
-                  .map((line) => (
-                    <div
-                      key={line.billId}
-                      className="flex justify-between gap-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm"
-                    >
-                      <div>
-                        <p className="font-medium">{line.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          ${formatMoney(line.paymentAmount)} · {line.cadence} · recurring reserve
-                        </p>
+          {(['Expense', 'Income'] as const).map((type) => {
+            const matching = categories.filter((category) => category.type === type);
+            if (!matching.length) return null;
+            return (
+              <section
+                key={type}
+                aria-label={type === 'Expense' ? 'Expense defaults' : 'Income defaults'}
+                className="space-y-2"
+              >
+                <h3 className="text-sm font-semibold">
+                  {type === 'Expense' ? 'Extra spending per budget' : 'Planned income per budget'}
+                </h3>
+                <div className="divide-y rounded-lg border">
+                  {matching.map((category) => (
+                    <div key={category.id} className="space-y-3 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <Label
+                          htmlFor={`budget-default-${category.id}`}
+                          className="min-w-0 break-words"
+                        >
+                          {category.name}
+                        </Label>
+                        <Input
+                          className="w-28 shrink-0 text-right tabular-nums"
+                          id={`budget-default-${category.id}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          required
+                          disabled={busy}
+                          value={amounts[category.id] ?? ''}
+                          onChange={(event) =>
+                            setAmounts({ ...amounts, [category.id]: event.target.value })
+                          }
+                        />
                       </div>
-                      <span className="font-semibold tabular-nums">
-                        ${formatMoney(fundingAmount(line, roundUp))}
-                      </span>
+                      {funding
+                        .filter((line) => line.categoryId === category.id)
+                        .map((line) => (
+                          <div
+                            key={line.billId}
+                            className="flex justify-between gap-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium">{line.name}</p>
+                              <p className="text-xs text-muted-foreground">
+                                ${formatMoney(line.paymentAmount)} · {line.cadence} · recurring
+                                reserve
+                              </p>
+                            </div>
+                            <span className="font-semibold tabular-nums">
+                              ${formatMoney(fundingAmount(line, roundUp))}
+                            </span>
+                          </div>
+                        ))}
+                      {category.type === 'Expense' && (
+                        <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+                          <span>Total envelope / budget</span>
+                          <span className="tabular-nums">
+                            $
+                            {formatMoney(
+                              Number(amounts[category.id] || 0) +
+                                funding
+                                  .filter((line) => line.categoryId === category.id)
+                                  .reduce((sum, line) => sum + fundingAmount(line, roundUp), 0)
+                            )}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ))}
-                {category.type === 'Expense' && (
-                  <div className="flex justify-between border-t pt-2 text-sm font-semibold">
-                    <span>Total envelope / budget</span>
-                    <span className="tabular-nums">
-                      $
-                      {formatMoney(
-                        Number(amounts[category.id] || 0) +
-                          funding
-                            .filter((line) => line.categoryId === category.id)
-                            .reduce((sum, line) => sum + fundingAmount(line, roundUp), 0)
-                      )}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+                </div>
+              </section>
+            );
+          })}
           {period?.status === 'Open' && (
             <label className="flex items-start gap-2 text-sm">
               <input

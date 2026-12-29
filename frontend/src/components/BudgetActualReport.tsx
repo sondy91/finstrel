@@ -187,20 +187,26 @@ function BudgetPeriodActivity({ period }: { period: Period }) {
           </div>
         ))}
       </dl>
-      {(data.warnings.length > 0 || data.sandbox) && (
+      {
         <div className="flex items-start gap-2 rounded-lg border px-4 py-3 text-sm text-muted-foreground">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300"
-          />
+          {(data.warnings.length > 0 || data.sandbox) && (
+            <AlertTriangle
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300"
+            />
+          )}
           <ul className="space-y-1">
+            <li>
+              Uses this period’s latest saved allocations. Activity may include pending entries and
+              categorized transfers; imported history can be incomplete.
+            </li>
             {data.sandbox && <li>Connected activity includes Sandbox data.</li>}
             {data.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>
         </div>
-      )}
+      }
       <section
         className="min-w-0 rounded-xl border bg-card"
         aria-labelledby="budget-actual-categories"
@@ -292,10 +298,6 @@ function BudgetPeriodActivity({ period }: { period: Period }) {
           </p>
         )}
       </section>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Uses the latest saved allocations for this period. Activity may include pending entries, and
-        imported history can be incomplete.
-      </p>
     </div>
   );
 }

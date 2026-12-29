@@ -91,3 +91,26 @@ it('blocks saving when recurring funding cannot be loaded', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Funding unavailable.');
   expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
 });
+
+it('groups shared input guidance without losing category labels', async () => {
+  const user = userEvent.setup();
+  render(
+    <BudgetDefaultsDialog
+      categories={[
+        { id: 7, name: 'Memberships', type: 'Expense', defaultAmount: 5 },
+        { id: 8, name: 'Pay', type: 'Income', defaultAmount: 100 },
+      ]}
+      period={null}
+      disabled={false}
+      onSaved={vi.fn()}
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Budget defaults' }));
+  expect(screen.getByRole('heading', { name: 'Extra spending per budget' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Planned income per budget' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Memberships')).toHaveValue(5);
+  expect(screen.getByLabelText('Pay')).toHaveValue(100);
+  expect(screen.getByText(/Annual bills are spread across budgets/)).toHaveTextContent(
+    'Finite plans and one-time payments'
+  );
+});

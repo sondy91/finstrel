@@ -1,6 +1,6 @@
 import { type TransactionFilter } from '@/lib/transactionBrowser';
 import { onBankFeedsUpdated } from '@/lib/bankUpdates';
-import { errorText, nextBudgetDates } from '@/lib/planning';
+import { errorText, nextBudgetDates, todayKey } from '@/lib/planning';
 import BudgetDateFields from '@/components/BudgetDateFields';
 import ScheduledActivityPreview from '@/components/ScheduledActivityPreview';
 import BudgetCloseoutPanel from '@/components/BudgetCloseoutPanel';
@@ -112,6 +112,7 @@ const BudgetPage: React.FC<{
   const [isHandoffOpen, setIsHandoffOpen] = useState<boolean>(false);
   const [handoffSource, setHandoffSource] = useState<models.BudgetPeriod | null>(null);
   const [nextPeriodName, setNextPeriodName] = useState('');
+  const [nextPeriodCadence, setNextPeriodCadence] = useState('custom');
   const [nextPeriodStart, setNextPeriodStart] = useState('');
   const [nextPeriodEnd, setNextPeriodEnd] = useState('');
   const [handoffError, setHandoffError] = useState<string | null>(null);
@@ -138,6 +139,21 @@ const BudgetPage: React.FC<{
       const periods = await GetBudgetPeriods();
       setBudgetPeriods(periods || []);
       // If we have a selected period, update it with the latest data
+      if (!selectedPeriod && !selectedId.current) {
+        const today = todayKey();
+        const current = (periods || [])
+          .filter(
+            (p: models.BudgetPeriod) =>
+              p.status === 'Open' &&
+              String(p.startDate).slice(0, 10) <= today &&
+              String(p.endDate).slice(0, 10) >= today
+          )
+          .sort(
+            (a: models.BudgetPeriod, b: models.BudgetPeriod) =>
+              String(b.startDate).localeCompare(String(a.startDate)) || b.id - a.id
+          )[0];
+        if (current) handlePeriodSelect(current);
+      }
       if (selectedPeriod) {
         const updated = periods.find((p: models.BudgetPeriod) => p.id === selectedPeriod.id);
         if (updated) setSelectedPeriod(updated);
@@ -180,6 +196,7 @@ const BudgetPage: React.FC<{
     setHandoffSource(source);
     const dates = nextBudgetDates(String(source.startDate), String(source.endDate));
     setNextPeriodName('');
+    setNextPeriodCadence('custom');
     setNextPeriodStart(dates.start);
     setNextPeriodEnd(dates.end);
     setHandoffError(null);
@@ -285,7 +302,7 @@ const BudgetPage: React.FC<{
         if (review.uncategorizedCount)
           warnings.push(`${review.uncategorizedCount} bank transactions need a category`);
         if (review.unsupportedCurrencyCount)
-          warnings.push(`${review.unsupportedCurrencyCount} non-USD transactions excluded`);
+          warnings.push(`${review.unsupportedCurrencyCount} unconverted transactions excluded`);
         if (review.manualCount && review.importedCount)
           warnings.push('Manual and bank transactions may overlap');
         if (review.possibleBankOverlap)
@@ -642,9 +659,8 @@ const BudgetPage: React.FC<{
               </CardHeader>
               <CardContent>
                 <p className="mb-5 max-w-2xl text-xs text-muted-foreground">
-                  Planned includes recurring reserves, extra spending, and carried balances. Update
-                  recurring funding adds changed bill reserves once; existing extra spending stays
-                  intact.
+                  Planned includes bill reserves, extra spending, and carryover. Updating recurring
+                  funding adds changed reserves once without changing extra spending.
                 </p>
                 {carry && (
                   <div className="mb-4 space-y-2 text-sm">
@@ -955,6 +971,9 @@ const BudgetPage: React.FC<{
                     : (activity?.expectedScheduledIncome ?? 0)
                 }
                 expenses={sumPlanned('Expense')}
+                carry={allocations
+                  .filter((a) => allocationType(a) === 'Expense')
+                  .reduce((sum, a) => sum + (carry?.amounts?.[a.categoryId] ?? 0), 0)}
                 actualIncome={Object.values(activity?.incomeByCategory ?? {}).reduce(
                   (sum, value) => sum + value,
                   0
@@ -999,7 +1018,34 @@ const BudgetPage: React.FC<{
               ? 'The next period includes your category defaults and carried balances.'
               : `This closes ${handoffSource?.name} and carries remaining balances into the next period.`}
           </DialogDescription>
-          {handoffError && <p className="text-sm text-destructive">{handoffError}</p>}
+          {handoffError && (
+            <div
+              role="alert"
+              className="rounded border border-amber-700 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400 dark:bg-amber-950 dark:text-amber-100"
+            >
+              <p>{handoffError}</p>
+              {handoffError.includes('unbudgeted bank transactions') &&
+                onBrowseTransactions &&
+                handoffSource && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      setIsHandoffOpen(false);
+                      onBrowseTransactions({
+                        source: 'connected',
+                        from: String(handoffSource.startDate).slice(0, 10),
+                        to: String(handoffSource.endDate).slice(0, 10),
+                        unresolvedOnly: true,
+                      });
+                    }}
+                  >
+                    Review unresolved transactions
+                  </Button>
+                )}
+            </div>
+          )}
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="next-period-name">New period name</Label>
@@ -1016,6 +1062,8 @@ const BudgetPage: React.FC<{
               end={nextPeriodEnd}
               onStart={setNextPeriodStart}
               onEnd={setNextPeriodEnd}
+              cadence={nextPeriodCadence}
+              onCadenceChange={setNextPeriodCadence}
             />
             <Button
               onClick={completeHandoff}

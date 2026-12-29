@@ -118,7 +118,7 @@ it('distinguishes converted foreign rows from rows without a rate', async () => 
   );
   await user.click(screen.getByRole('button', { name: 'Review Old plan' }));
   expect(screen.getByText('2 converted to USD')).toBeInTheDocument();
-  expect(screen.getByText('1 non-USD excluded')).toBeInTheDocument();
+  expect(screen.getByText('1 unconverted excluded')).toBeInTheDocument();
 });
 it('shows errors rather than presenting unread history as reconciled', async () => {
   vi.mocked(GetBudgetReview).mockRejectedValue(new Error('History unavailable'));
@@ -168,4 +168,26 @@ it('opens bank history within the reviewed period without closing it', async () 
     to: '2020-01-14',
   });
   expect(UpdateBudgetPeriodStatus).not.toHaveBeenCalled();
+});
+
+it('opens the period-scoped unresolved bank review', async () => {
+  const browse = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <BudgetCloseoutPanel
+      periods={[old]}
+      selected={old}
+      onSelect={vi.fn()}
+      onClosed={vi.fn()}
+      onBrowseTransactions={browse}
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Review Old plan' }));
+  await user.click(await screen.findByRole('button', { name: 'Review unresolved transactions' }));
+  expect(browse).toHaveBeenCalledWith({
+    source: 'connected',
+    from: '2020-01-01',
+    to: '2020-01-14',
+    unresolvedOnly: true,
+  });
 });

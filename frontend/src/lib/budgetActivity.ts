@@ -46,13 +46,18 @@ export async function readBudgetActivity(periodId: number) {
     );
   if (review.unsupportedCurrencyCount)
     warnings.push(
-      `${review.unsupportedCurrencyCount} non-USD ${review.unsupportedCurrencyCount === 1 ? 'transaction' : 'transactions'} excluded`
+      `${review.unsupportedCurrencyCount} unconverted ${review.unsupportedCurrencyCount === 1 ? 'transaction' : 'transactions'} excluded`
     );
   if (review.manualCount && review.importedCount)
     warnings.push('Manual and bank transactions may overlap');
   if (review.possibleBankOverlap)
     warnings.push('Disconnected and connected bank transactions may overlap');
-  return { rows, warnings, sandbox: review.environment === 'sandbox' && review.importedCount > 0 };
+  return {
+    rows,
+    warnings,
+    needsBankReview: !!(review.uncategorizedCount || review.unsupportedCurrencyCount),
+    sandbox: review.environment === 'sandbox' && review.importedCount > 0,
+  };
 }
 
 export type BudgetActivityRow = Awaited<ReturnType<typeof readBudgetActivity>>['rows'][number];

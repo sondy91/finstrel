@@ -131,12 +131,13 @@ export default function BudgetCloseoutPanel({
       setBusy(false);
     }
   };
-  const browse = () => {
+  const browse = (unresolvedOnly = false) => {
     if (!reviewPeriod || !onBrowseTransactions) return;
     const filter: TransactionFilter = {
       source: 'connected',
       from: String(reviewPeriod.startDate).slice(0, 10),
       to: String(reviewPeriod.endDate).slice(0, 10),
+      ...(unresolvedOnly ? { unresolvedOnly: true } : {}),
     };
     setReviewId(null);
     onBrowseTransactions(filter);
@@ -218,7 +219,8 @@ export default function BudgetCloseoutPanel({
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Categorized USD transactions count toward spending.
+                  Categorized transactions count toward spending in USD, including converted
+                  amounts.
                 </p>
               </section>
               {envelopes.length > 0 && (
@@ -272,11 +274,17 @@ export default function BudgetCloseoutPanel({
                     </p>
                   </div>
                   {onBrowseTransactions && (
-                    <Button variant="outline" size="sm" onClick={browse}>
+                    <Button variant="outline" size="sm" onClick={() => browse()}>
                       Review bank transactions <ArrowUpRight className="ml-2 h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
+                {(review.uncategorizedCount > 0 || review.unsupportedCurrencyCount > 0) &&
+                  onBrowseTransactions && (
+                    <Button variant="outline" size="sm" onClick={() => browse(true)}>
+                      Review unresolved transactions
+                    </Button>
+                  )}
                 <div className="flex flex-wrap gap-2">
                   {review.uncategorizedCount > 0 && (
                     <span className="rounded bg-amber-500/10 px-2 py-1 text-xs">
@@ -290,7 +298,7 @@ export default function BudgetCloseoutPanel({
                   )}
                   {review.unsupportedCurrencyCount > 0 && (
                     <span className="rounded bg-amber-500/10 px-2 py-1 text-xs">
-                      {review.unsupportedCurrencyCount} non-USD excluded
+                      {review.unsupportedCurrencyCount} unconverted excluded
                     </span>
                   )}
                   {review.possibleBankOverlap && (

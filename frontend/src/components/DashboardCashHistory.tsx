@@ -81,16 +81,16 @@ export default function DashboardCashHistory({ onReports }: { onReports?: () => 
             Record transactions to see monthly income and expenses.
           </p>
         )}
-        {result &&
-          result !== 'unavailable' &&
-          (result.sandbox || result.data.possibleOverlap || result.data.excluded > 0) && (
-            <p className="border-t pt-3 text-xs text-muted-foreground">
-              {result.sandbox && 'Connected activity can include Sandbox data. '}
-              {result.data.possibleOverlap && 'Transactions from multiple sources may overlap. '}
-              {result.data.excluded > 0 &&
-                'Uncategorized and unconverted bank activity is excluded.'}
-            </p>
-          )}
+        {result && result !== 'unavailable' && (
+          <p className="border-t pt-3 text-xs text-muted-foreground">
+            {result.sandbox && 'Connected activity can include Sandbox data. '}
+            {result.data.possibleOverlap && 'Transactions from multiple sources may overlap. '}
+            {result.data.excluded > 0 &&
+              `${result.data.excluded} uncategorized or unconverted bank transactions are excluded across recorded history. `}
+            Includes manual entries and categorized bank activity in USD, including converted
+            amounts; pending entries and categorized transfers may be included.
+          </p>
+        )}
       </div>
     </section>
   );

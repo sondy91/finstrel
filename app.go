@@ -356,6 +356,12 @@ func (a *App) AddTransaction(
 			log.Printf("Error parsing date string '%s': %v", dateString, err)
 			return models.Transaction{}, fmt.Errorf("invalid date format: %s", dateString)
 		}
+	} else {
+		parsedDate = normalizeManualTransactionDate(parsedDate, time.Local)
+	}
+
+	if err := validateManualTransactionDate(parsedDate, status, time.Now()); err != nil {
+		return models.Transaction{}, err
 	}
 
 	newTransaction := models.Transaction{
@@ -477,13 +483,21 @@ func cashFlowSummary(now time.Time, readFeeds func() (bankfeed.View, error)) (mo
 		return summary, err
 	}
 	remaining := 0.0
+	remainingByCategory := map[int64]float64{}
 	for _, allocation := range allocations {
 		for _, category := range categories {
 			if category.ID == allocation.CategoryID && category.Type == "Expense" {
-				remaining += math.Max(allocation.AllocatedAmount-review.SpentByCategory[category.ID], 0)
+				amount := math.Max(allocation.AllocatedAmount-review.SpentByCategory[category.ID], 0)
+				remaining += amount
+				remainingByCategory[category.ID] += amount
 			}
 		}
 	}
+	bills, err := database.ScheduledBillsByCategory(now, *summary.NextPaycheckDate)
+	if err != nil {
+		return summary, err
+	}
+	summary.UpcomingBills = database.UncoveredBills(bills, remainingByCategory)
 	summary.FlexibleSpendingRemaining = remaining
 	summary.ProjectedBalance = summary.CashAvailable + summary.IncomeBeforeNextPaycheck - summary.UpcomingBills - remaining
 	summary.SafeToSpend = summary.ProjectedBalance - summary.DesiredCashBuffer

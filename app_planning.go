@@ -123,6 +123,11 @@ func (a *App) GetPlanningCalendar(from, to string) ([]models.CalendarEvent, erro
 	return database.GetPlanningCalendar(from, to)
 }
 
+// SetOccurrenceSettled marks an expected bill or paycheck without changing the ledger.
+func (a *App) SetOccurrenceSettled(kind string, id int64, date string, settled bool) error {
+	return database.SetOccurrenceSettled(kind, id, date, settled)
+}
+
 // Inclusive budget dates; semi-monthly budgets run 1–15 and 16–month-end.
 func (a *App) PreviewBudgetWindow(start, cadence string) (models.BudgetWindow, error) {
 	d, err := time.Parse(schedule.Layout, start)
