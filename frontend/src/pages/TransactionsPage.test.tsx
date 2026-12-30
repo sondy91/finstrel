@@ -8,6 +8,7 @@ vi.mock('@/lib/bankUpdates', () => ({ onBankFeedsUpdated: vi.fn() }));
 vi.mock('@/wailsAdapter', () => ({
   GetAccounts: vi.fn(),
   GetBankFeedView: vi.fn(),
+  GetBudgetPeriods: vi.fn(),
   GetCategories: vi.fn(),
   GetTransactions: vi.fn(),
   UpdateTransaction: vi.fn(),
@@ -78,6 +79,7 @@ const beta = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(onBankFeedsUpdated).mockReturnValue(() => {});
+  vi.mocked(api.GetBudgetPeriods).mockResolvedValue([]);
   vi.mocked(api.GetAccounts).mockResolvedValue([
     { id: 1, name: 'Manual checking', type: 'Checking', currentBalance: 100 },
   ]);
@@ -492,4 +494,56 @@ it('clears a failed delete error when another entry is opened', async () => {
   await user.click(await screen.findByRole('button', { name: 'View transaction Second entry' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('Second entry');
   expect(screen.queryByText('Delete failed')).not.toBeInTheDocument();
+});
+
+it('warns before editing or deleting an entry in a closed budget', async () => {
+  vi.mocked(api.GetBudgetPeriods).mockResolvedValue([
+    {
+      id: 1,
+      name: 'October plan',
+      startDate: '2026-10-01T00:00:00Z',
+      endDate: '2026-10-31T00:00:00Z',
+      status: 'Closed',
+    },
+    {
+      id: 2,
+      name: 'November plan',
+      startDate: '2026-11-01T00:00:00Z',
+      endDate: '2026-11-30T00:00:00Z',
+      status: 'Open',
+    },
+  ]);
+  const entry = {
+    amount: -25,
+    categoryId: 1,
+    accountId: 1,
+    type: 'Expense',
+    status: 'Cleared',
+    notes: '',
+  };
+  vi.mocked(api.GetTransactions).mockResolvedValue([
+    { ...entry, id: 1, date: '2026-10-31T00:00:00Z', description: 'Closed entry' },
+    { ...entry, id: 2, date: '2026-11-01T00:00:00Z', description: 'Open entry' },
+  ]);
+  const warning = /falls in October plan, which is closed/;
+  const user = userEvent.setup();
+  render(<TransactionsPage initialFilter={{ source: 'manual' }} />);
+
+  await user.click(await screen.findByRole('button', { name: 'View transaction Closed entry' }));
+  await user.click(screen.getByRole('button', { name: 'Delete entry' }));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(warning);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Edit entry' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent(warning);
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  await user.keyboard('{Escape}');
+
+  await user.click(await screen.findByRole('button', { name: 'View transaction Open entry' }));
+  await user.click(screen.getByRole('button', { name: 'Delete entry' }));
+  expect(screen.getByRole('alertdialog')).not.toHaveTextContent('This entry falls in');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Edit entry' }));
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('This entry falls in');
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-20' } });
+  expect(screen.getByRole('dialog')).toHaveTextContent(warning);
 });

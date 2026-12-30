@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import AddTransactionForm from '@/components/AddTransactionForm';
+import AddTransactionForm, { closedBudgetWarning } from '@/components/AddTransactionForm';
 import StatementCsvPreview from '@/components/StatementCsvPreview';
 import SavedStatementReviews from '@/components/SavedStatementReviews';
 import { type BankFeedView } from '@/components/BankConnectionsPanel';
@@ -29,6 +29,7 @@ import {
   GetAccounts,
   DeleteTransaction,
   GetBankFeedView,
+  GetBudgetPeriods,
   GetCategories,
   GetTransactions,
   SetBankTransactionCategory,
@@ -94,6 +95,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
     key: string;
     message: string;
   } | null>(null);
+  const [closedPeriods, setClosedPeriods] = useState<models.BudgetPeriod[]>([]);
   const [manualActionBusy, setManualActionBusy] = useState(false);
   const [categoryError, setCategoryError] = useState('');
   const [categorySaving, setCategorySaving] = useState(false);
@@ -127,6 +129,13 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
       .finally(() => {
         if (active()) setManualLoading(false);
       });
+    const periods = GetBudgetPeriods()
+      .then((value: models.BudgetPeriod[] | null) => {
+        if (active()) setClosedPeriods((value || []).filter((p) => p.status !== 'Open'));
+      })
+      .catch(() => {
+        /* The closed-budget warning is advisory; the ledger stays usable. */
+      });
     const bank = GetBankFeedView()
       .then((value: BankFeedView) => {
         if (!active()) return;
@@ -151,7 +160,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
       .finally(() => {
         if (active()) setBankLoading(false);
       });
-    await Promise.allSettled([ledger, bank]);
+    await Promise.allSettled([ledger, bank, periods]);
   };
   useEffect(() => {
     mounted.current = true;
@@ -785,6 +794,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
             <AlertDialogDescription>
               This removes the entry and reverses its effect on the account balance and budget.
             </AlertDialogDescription>
+            {selected && closedBudgetWarning(closedPeriods, [selected.date])}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={manualActionBusy}>Cancel</AlertDialogCancel>
@@ -828,6 +838,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
           {editingManual && (
             <AddTransactionForm
               transaction={editingManual}
+              closedPeriods={closedPeriods}
               categories={categories}
               accounts={accounts}
               onTransactionAdded={() => {
