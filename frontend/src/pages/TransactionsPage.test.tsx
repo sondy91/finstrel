@@ -465,3 +465,31 @@ it('uses Cleared for manual entries and Posted for connected entries', async () 
   );
   expect(screen.getByRole('dialog')).toHaveTextContent('Cleared');
 });
+
+it('clears a failed delete error when another entry is opened', async () => {
+  const entry = {
+    date: '2026-10-16T00:00:00Z',
+    categoryId: 1,
+    accountId: 1,
+    type: 'Expense',
+    status: 'Cleared',
+    notes: '',
+  };
+  vi.mocked(api.GetTransactions).mockResolvedValue([
+    { ...entry, id: 1, description: 'First entry', amount: -11 },
+    { ...entry, id: 2, description: 'Second entry', amount: -12 },
+  ]);
+  vi.mocked(api.DeleteTransaction).mockRejectedValue(new Error('Delete failed'));
+  const user = userEvent.setup();
+  render(<TransactionsPage initialFilter={{ source: 'manual' }} />);
+  await user.click(await screen.findByRole('button', { name: 'View transaction First entry' }));
+  await user.click(screen.getByRole('button', { name: 'Delete entry' }));
+  await user.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete entry' })
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Delete failed');
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', { name: 'View transaction Second entry' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Second entry');
+  expect(screen.queryByText('Delete failed')).not.toBeInTheDocument();
+});

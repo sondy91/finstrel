@@ -90,7 +90,10 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
   const [adding, setAdding] = useState(false);
   const [editingManual, setEditingManual] = useState<models.Transaction | null>(null);
   const [deletingManual, setDeletingManual] = useState(false);
-  const [manualActionError, setManualActionError] = useState('');
+  const [manualActionError, setManualActionError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const [manualActionBusy, setManualActionBusy] = useState(false);
   const [categoryError, setCategoryError] = useState('');
   const [categorySaving, setCategorySaving] = useState(false);
@@ -733,16 +736,16 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                     <Button
                       variant="outline"
                       onClick={() => {
-                        setManualActionError('');
+                        setManualActionError(null);
                         setDeletingManual(true);
                       }}
                     >
                       Delete entry
                     </Button>
                   </div>
-                  {manualActionError && (
+                  {manualActionError?.key === selected.key && (
                     <p role="alert" className="text-destructive">
-                      {manualActionError}
+                      {manualActionError.message}
                     </p>
                   )}
                 </div>
@@ -799,7 +802,7 @@ export default function TransactionsPage({ initialFilter }: { initialFilter?: Tr
                   })
                   .catch((error) => {
                     setDeletingManual(false);
-                    setManualActionError(errorText(error));
+                    setManualActionError({ key: selected.key, message: errorText(error) });
                   })
                   .finally(() => setManualActionBusy(false));
               }}
