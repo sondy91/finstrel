@@ -19,7 +19,7 @@ A fixture is a list of `App` method calls, run in order against an empty ledger.
 ]
 ```
 
-Argument order follows the Go signatures in `app*.go`. Expenses are negative. A `call` step can invoke the same methods mid-flow.
+Argument order follows the Go signatures in `app*.go`. Expenses are negative. A `call` step can invoke the same methods mid-flow. Every fixture call must exist in the base commit too, so create newly added kinds of data through the UI.
 
 ## Isolation
 
@@ -30,7 +30,7 @@ Argument order follows the Go signatures in `app*.go`. Expenses are negative. A 
 ## Notes
 
 - The desktop window opens behind other windows and captures its own web view, so Screen Recording permission is not needed. Desktop runs require macOS.
-- Desktop clicks and checks go through the accessibility tree. Form input and key presses go through an in-page hook.
+- Desktop clicks and field reads go through the accessibility tree. Form input and key presses go through an in-page hook.
 - Cleared entries cannot be future-dated, so seed past dates.
 - The Budgets page auto-selects a budget only when it covers today. Click the period explicitly.
 - Open a transaction with `View transaction <description>`.
