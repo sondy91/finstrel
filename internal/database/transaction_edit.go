@@ -6,9 +6,23 @@ import (
 	"fmt"
 )
 
+// beginTransactionEdit takes the write lock before reading so concurrent
+// writers wait for each other instead of failing a deferred lock upgrade.
+func beginTransactionEdit() (*sql.Tx, error) {
+	tx, err := GetDB().Begin()
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(`UPDATE transactions SET amount=amount WHERE 0`); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
 // UpdateTransaction replaces an entry and adjusts both accounts atomically.
 func UpdateTransaction(t models.Transaction, today string) error {
-	tx, err := GetDB().Begin()
+	tx, err := beginTransactionEdit()
 	if err != nil {
 		return err
 	}
@@ -51,7 +65,7 @@ func UpdateTransaction(t models.Transaction, today string) error {
 
 // DeleteTransaction reverses an entry's balance effect in the same transaction.
 func DeleteTransaction(id int64) error {
-	tx, err := GetDB().Begin()
+	tx, err := beginTransactionEdit()
 	if err != nil {
 		return err
 	}
