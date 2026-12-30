@@ -17,6 +17,26 @@ interface AddTransactionFormProps {
   categories?: Category[];
   accounts?: Account[];
   transaction?: models.Transaction;
+  closedPeriods?: models.BudgetPeriod[];
+}
+
+export function closedBudgetWarning(periods: models.BudgetPeriod[], dates: string[]) {
+  const period = periods.find((p) =>
+    dates.some(
+      (date) => date >= String(p.startDate).slice(0, 10) && date <= String(p.endDate).slice(0, 10)
+    )
+  );
+  if (!period) return null;
+  return (
+    <p
+      role="status"
+      className="rounded border border-amber-700 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400 dark:bg-amber-950 dark:text-amber-100"
+    >
+      This entry falls in {period.name}, which is {period.status.toLowerCase()}. Changing it can
+      affect carried balances. Review them in the following budget, which must be open to update
+      them.
+    </p>
+  );
 }
 
 interface TransactionFormData {
@@ -35,6 +55,7 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
   categories: propCategories,
   accounts: propAccounts,
   transaction,
+  closedPeriods = [],
 }) => {
   const [formData, setFormData] = useState<TransactionFormData>({
     dateString: transaction ? String(transaction.date).slice(0, 10) : todayKey(),
@@ -198,6 +219,11 @@ const AddTransactionForm: React.FC<AddTransactionFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {transaction &&
+        closedBudgetWarning(closedPeriods, [
+          String(transaction.date).slice(0, 10),
+          formData.dateString,
+        ])}
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
       {successMessage && (
         <p className="text-sm font-medium text-green-600 dark:text-green-400">{successMessage}</p>

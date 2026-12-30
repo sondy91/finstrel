@@ -9,6 +9,7 @@ vi.mock('../../wailsAdapter', () => ({
   GetBudgetReview: vi.fn(),
   GetCarryStatus: vi.fn(),
   StartNextBudget: vi.fn(),
+  PreviewBudgetWindow: vi.fn(),
   ReconcileBudgetCarry: vi.fn(),
   GetBudgetAllocationsByBudgetPeriodID: vi.fn(),
   GetCategories: vi.fn(),
@@ -113,6 +114,33 @@ describe('BudgetPage', () => {
     expect(within(dialog).getByLabelText('Budget period length')).toHaveValue('custom');
     expect(within(dialog).getByLabelText('Start Date')).toHaveValue('2026-12-26');
     expect(within(dialog).getByLabelText('End Date')).toHaveValue('2027-01-08');
+  });
+
+  it('proposes the next twice-monthly period', async () => {
+    vi.mocked(Adapter.GetBudgetPeriods).mockResolvedValue([
+      {
+        id: 1,
+        name: 'First half',
+        startDate: '2026-12-01',
+        endDate: '2026-12-15',
+        status: 'Closed',
+      },
+    ] as any);
+    vi.mocked(Adapter.PreviewBudgetWindow).mockResolvedValue({
+      start: '2026-12-16',
+      end: '2026-12-31',
+    });
+    const user = userEvent.setup();
+    render(<BudgetPage />);
+    await user.click(await screen.findByText('First half'));
+    await user.click(await screen.findByRole('button', { name: 'Start next period' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Budget period length')).toHaveValue('semimonthly');
+    expect(within(dialog).getByLabelText('Start Date')).toHaveValue('2026-12-16');
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('End Date')).toHaveValue('2026-12-31')
+    );
+    expect(Adapter.PreviewBudgetWindow).toHaveBeenCalledWith('2026-12-16', 'semimonthly');
   });
 
   it('opens the current budget by default', async () => {
