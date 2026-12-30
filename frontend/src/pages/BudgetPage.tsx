@@ -196,7 +196,7 @@ const BudgetPage: React.FC<{
     setHandoffSource(source);
     const dates = nextBudgetDates(String(source.startDate), String(source.endDate));
     setNextPeriodName('');
-    setNextPeriodCadence('custom');
+    setNextPeriodCadence(dates.cadence);
     setNextPeriodStart(dates.start);
     setNextPeriodEnd(dates.end);
     setHandoffError(null);
