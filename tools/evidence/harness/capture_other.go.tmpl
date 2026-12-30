@@ -1,0 +1,16 @@
+//go:build !(darwin && production)
+
+package main
+
+import "errors"
+
+func evidenceBackground() {}
+func evidenceSettle()     {}
+
+func evidenceEval(string) (string, error) {
+	return "", errors.New("in-app scripts need a macOS desktop build")
+}
+
+func evidenceCapture() ([]byte, error) {
+	return nil, errors.New("in-app capture is only available in macOS desktop builds")
+}

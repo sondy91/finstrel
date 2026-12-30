@@ -1,0 +1,6 @@
+{
+  "prepare": ["go", "run", "../tools/evidence", "prepare"],
+  "start": ["go", "run", "../tools/evidence", "start"],
+  "targets": ["browser", "desktop"],
+  "viewport": [1280, 800]
+}

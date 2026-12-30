@@ -1,0 +1,144 @@
+//go:build darwin && production
+
+package main
+
+/*
+#cgo CFLAGS: -x objective-c -fobjc-arc
+#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+#include <stdlib.h>
+#include <string.h>
+
+static NSRunningApplication *previousApp;
+
+static NSWindowOcclusionState evVisible(id self, SEL _cmd) { return NSWindowOcclusionStateVisible; }
+static void evNoActivate(id self, SEL _cmd, BOOL flag) {}
+static void evNoActivate2(id self, SEL _cmd) {}
+
+// Keep the evidence window from taking focus away from the person working.
+static void evBackground(void) {
+	previousApp = [[NSWorkspace sharedWorkspace] frontmostApplication];
+	Class app = [NSApplication class];
+	method_setImplementation(class_getInstanceMethod(app, @selector(activateIgnoringOtherApps:)), (IMP)evNoActivate);
+	Method m = class_getInstanceMethod(app, NSSelectorFromString(@"activate"));
+	if (m) method_setImplementation(m, (IMP)evNoActivate2);
+	method_setImplementation(class_getInstanceMethod([NSWindow class], @selector(occlusionState)), (IMP)evVisible);
+}
+
+
+static void evSetBool(id target, NSString *name, BOOL v) {
+	SEL s = NSSelectorFromString(name);
+	if ([target respondsToSelector:s]) ((void (*)(id, SEL, BOOL))[target methodForSelector:s])(target, s, v);
+}
+
+static WKWebView *evFind(NSView *view) {
+	if ([view isKindOfClass:[WKWebView class]]) return (WKWebView *)view;
+	for (NSView *child in view.subviews) {
+		WKWebView *found = evFind(child);
+		if (found) return found;
+	}
+	return nil;
+}
+
+static WKWebView *evWebView(void) {
+	for (NSWindow *w in NSApp.windows) {
+		WKWebView *found = evFind(w.contentView);
+		if (found) return found;
+	}
+	return nil;
+}
+
+static void evSettle(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		WKWebView *web = evWebView();
+		// Keep rendering and animating while covered.
+		if (@available(macOS 14.0, *)) web.configuration.preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
+		evSetBool(web.configuration.preferences, @"_setHiddenPageDOMTimerThrottlingEnabled:", NO);
+		evSetBool(web.configuration.preferences, @"_setPageVisibilityBasedProcessSuppressionEnabled:", NO);
+		evSetBool(web, @"_setWindowOcclusionDetectionEnabled:", NO);
+		[web.window orderBack:nil];
+		[[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidChangeOcclusionStateNotification object:web.window];
+		if (NSApp.isActive && previousApp) [previousApp activateWithOptions:0];
+	});
+}
+
+static char *evEval(const char *script, int *failed) {
+	NSString *body = @"return JSON.stringify((await (0, eval)(script)) ?? null);";
+	NSString *source = [NSString stringWithUTF8String:script];
+	__block NSString *out = nil;
+	__block BOOL bad = NO;
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		WKWebView *web = evWebView();
+		if (!web) { bad = YES; out = @"no web view"; dispatch_semaphore_signal(done); return; }
+		[web callAsyncJavaScript:body arguments:@{@"script": source} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
+			if (error) { bad = YES; out = error.userInfo[@"WKJavaScriptExceptionMessage"] ?: error.localizedDescription; }
+			else out = [result description] ?: @"null";
+			dispatch_semaphore_signal(done);
+		}];
+	});
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) != 0) { *failed = 1; return strdup("script timed out"); }
+	*failed = bad;
+	return strdup(out.UTF8String);
+}
+
+static void *evCapture(int *length) {
+	__block NSData *png = nil;
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		WKWebView *web = evWebView();
+		if (!web) { dispatch_semaphore_signal(done); return; }
+		WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];
+		config.afterScreenUpdates = YES;
+		[web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image, NSError *error) {
+			if (image) {
+				CGImageRef cg = [image CGImageForProposedRect:NULL context:nil hints:nil];
+				NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cg];
+				png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+			}
+			dispatch_semaphore_signal(done);
+		}];
+	});
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0 || !png) return NULL;
+	*length = (int)png.length;
+	void *out = malloc(png.length);
+	memcpy(out, png.bytes, png.length);
+	return out;
+}
+*/
+import "C"
+
+import (
+	"errors"
+	"unsafe"
+)
+
+func evidenceBackground() { C.evBackground() }
+func evidenceSettle()     { C.evSettle() }
+
+func evidenceEval(script string) (string, error) {
+	c := C.CString(script)
+	defer C.free(unsafe.Pointer(c))
+	var failed C.int
+	p := C.evEval(c, &failed)
+	defer C.free(unsafe.Pointer(p))
+	out := C.GoString(p)
+	if failed != 0 {
+		return "", errors.New(out)
+	}
+	return out, nil
+}
+
+// evidenceCapture renders the app's own web view, which needs no screen
+// recording permission and never includes other windows.
+func evidenceCapture() ([]byte, error) {
+	var n C.int
+	p := C.evCapture(&n)
+	if p == nil {
+		return nil, errors.New("web view capture failed")
+	}
+	defer C.free(p)
+	return C.GoBytes(unsafe.Pointer(p), n), nil
+}

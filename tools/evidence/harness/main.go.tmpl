@@ -1,0 +1,232 @@
+// Evidence-only entry point. The launcher overlays this file on main.go, so
+// normal builds never include it.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"finstrel/internal/database"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+type evidenceCall struct {
+	Call string            `json:"call"`
+	Args []json.RawMessage `json:"args"`
+}
+
+func main() {
+	if err := runEvidence(); err != nil {
+		fmt.Fprintln(os.Stderr, "evidence harness:", err)
+		os.Exit(1)
+	}
+}
+
+func runEvidence() error {
+	state := os.Getenv("PR_EVIDENCE_STATE")
+	home := os.Getenv("HOME")
+	if state == "" || !strings.HasPrefix(home, state+string(os.PathSeparator)) {
+		return fmt.Errorf("refusing to start outside an isolated home")
+	}
+	log.SetOutput(io.Discard)
+	if err := database.OpenPersonalLedger(filepath.Join(home, "Library", "Application Support")); err != nil {
+		return err
+	}
+	defer database.CloseDB()
+	app := NewApp()
+
+	if path := os.Getenv("PR_EVIDENCE_FIXTURE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var calls []evidenceCall
+		if err := json.Unmarshal(raw, &calls); err != nil {
+			return fmt.Errorf("fixture: %w", err)
+		}
+		for i, c := range calls {
+			if _, err := evidenceInvoke(app, c.Call, c.Args); err != nil {
+				return fmt.Errorf("fixture step %d (%s): %w", i+1, c.Call, err)
+			}
+		}
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	base := "http://" + listener.Addr().String()
+	token := os.Getenv("PR_EVIDENCE_TOKEN")
+	desktop := os.Getenv("PR_EVIDENCE_TARGET") == "desktop"
+
+	mux := http.NewServeMux()
+	guard := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			// Reject DNS rebinding and cross-site requests from other pages.
+			if r.Host != listener.Addr().String() || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Evidence-Token")), []byte(token)) != 1 || r.Method != http.MethodPost {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			next(w, r)
+		}
+	}
+	mux.HandleFunc("/__evidence/call/", guard(func(w http.ResponseWriter, r *http.Request) {
+		var args []json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&args); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		result, err := evidenceInvoke(app, strings.TrimPrefix(r.URL.Path, "/__evidence/call/"), args)
+		out := map[string]any{"result": result}
+		if err != nil {
+			out["error"] = err.Error()
+		}
+		json.NewEncoder(w).Encode(out)
+	}))
+	ready := map[string]any{"pid": os.Getpid(), "call": base + "/__evidence/call/", "token": token}
+	announce := func() {
+		raw, _ := json.Marshal(ready)
+		path := os.Getenv("PR_EVIDENCE_READY")
+		os.WriteFile(path+".tmp", raw, 0o600)
+		os.Rename(path+".tmp", path)
+	}
+	// Exit with the launcher so an interrupted run leaves no window behind.
+	go func() {
+		parent := os.Getppid()
+		for os.Getppid() == parent {
+			time.Sleep(500 * time.Millisecond)
+		}
+		os.Exit(0)
+	}()
+
+	if !desktop {
+		dist, _ := fs.Sub(assets, "frontend/dist")
+		index, err := fs.ReadFile(dist, "index.html")
+		if err != nil {
+			return err
+		}
+		var names []string
+		t := reflect.TypeOf(app)
+		for i := 0; i < t.NumMethod(); i++ {
+			names = append(names, t.Method(i).Name)
+		}
+		list, _ := json.Marshal(names)
+		shim := fmt.Sprintf(`<script>window.go={main:{App:{}}};for(const n of %s){window.go.main.App[n]=async(...a)=>{const r=await fetch('/__evidence/call/'+n,{method:'POST',headers:{'X-Evidence-Token':%q},body:JSON.stringify(a)});const o=await r.json();if(o.error)throw new Error(o.error);return o.result}}</script>`, list, token)
+		page := bytes.Replace(index, []byte("<head>"), []byte("<head>"+shim), 1)
+		files := http.FileServer(http.FS(dist))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != listener.Addr().String() {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if r.URL.Path == "/" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Write(page)
+				return
+			}
+			files.ServeHTTP(w, r)
+		})
+		ready["url"] = base + "/"
+		announce()
+		return http.Serve(listener, mux)
+	}
+
+	mux.HandleFunc("/__evidence/capture", guard(func(w http.ResponseWriter, r *http.Request) {
+		png, err := evidenceCapture()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(png)
+	}))
+	ready["capture"] = base + "/__evidence/capture"
+	mux.HandleFunc("/__evidence/eval", guard(func(w http.ResponseWriter, r *http.Request) {
+		script, _ := io.ReadAll(r.Body)
+		out, err := evidenceEval(string(script))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		io.WriteString(w, out)
+	}))
+	ready["eval"] = base + "/__evidence/eval"
+	go http.Serve(listener, mux)
+	width, _ := strconv.Atoi(os.Getenv("PR_EVIDENCE_WIDTH"))
+	height, _ := strconv.Atoi(os.Getenv("PR_EVIDENCE_HEIGHT"))
+	evidenceBackground()
+	return wails.Run(&options.App{
+		Title:            "Finstrel",
+		Width:            width,
+		Height:           height,
+		AssetServer:      &assetserver.Options{Assets: assets},
+		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
+		OnStartup:        func(ctx context.Context) { app.ctx = ctx },
+		OnDomReady: func(context.Context) {
+			evidenceSettle()
+			announce()
+		},
+		Bind: []interface{}{app},
+	})
+}
+
+func evidenceInvoke(app *App, name string, args []json.RawMessage) (result any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%s panicked: %v", name, r)
+		}
+	}()
+	if name == "StartBankLink" || name == "UnlockHousehold" {
+		return nil, fmt.Errorf("%s is disabled in evidence runs", name)
+	}
+	method := reflect.ValueOf(app).MethodByName(name)
+	if !method.IsValid() {
+		return nil, fmt.Errorf("unknown method %s", name)
+	}
+	t := method.Type()
+	if len(args) > t.NumIn() {
+		return nil, fmt.Errorf("%s takes %d arguments, got %d", name, t.NumIn(), len(args))
+	}
+	in := make([]reflect.Value, t.NumIn())
+	for i := range in {
+		v := reflect.New(t.In(i))
+		if i < len(args) {
+			if err := json.Unmarshal(args[i], v.Interface()); err != nil {
+				return nil, fmt.Errorf("%s argument %d: %w", name, i+1, err)
+			}
+		}
+		in[i] = v.Elem()
+	}
+	errType := reflect.TypeOf((*error)(nil)).Elem()
+	for _, out := range method.Call(in) {
+		if out.Type() == errType {
+			if !out.IsNil() {
+				err = out.Interface().(error)
+			}
+			continue
+		}
+		result = out.Interface()
+	}
+	return result, err
+}
